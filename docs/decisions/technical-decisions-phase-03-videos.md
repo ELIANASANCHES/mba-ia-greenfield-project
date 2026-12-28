@@ -60,8 +60,13 @@ _Findings that affect several TDs:_
 **Recommendation:** **Option A (BullMQ + Redis)** — automatic lock renewal and the official NestJS module fit long FFmpeg jobs with the least custom code, and a separate queue matches the architecture diagram. The cost is Redis plus the publish gap in TD-09. Option B is a close second, and the better choice if avoiding new infrastructure matters more than integration effort.
 
 **Decision:** A (BullMQ + Redis)
+**Libraries:** bullmq, @nestjs/bullmq, ioredis
 
 **Justificativa:** Os trabalhos são poucos, mas demorados. O BullMQ renova sozinho a reserva de um trabalho em andamento, permite novas tentativas e tem integração oficial com o NestJS, o que reduz o código próprio. O Redis sobe como serviço separado no Docker Compose. O custo é mais um serviço e a possibilidade de um pedido se perder entre a gravação no banco e a publicação na fila, tratada na TD-09.
+
+**Revisions:**
+
+- 2026-12-27 — Bibliotecas registradas: `bullmq` ^6.9.3, `@nestjs/bullmq` ^11.0.5 e `ioredis` ^6.2.0. O `@nestjs/bullmq` fica na linha 11.x porque a 12.x é distribuída só como ESM; a 11.0.5 aceita BullMQ 6 e NestJS 11. O `ioredis` é dependência direta porque o BullMQ 6 o declara como peer opcional e não o instala. Rationale: IC-1, a decisão não registrava bibliotecas.
 
 ---
 
@@ -98,6 +103,10 @@ _Findings that affect several TDs:_
 **Decision:** A (Presigned S3 multipart)
 
 **Justificativa:** Os bytes do vídeo não passam pela API, que apenas autoriza e confere o envio, e uma falha de conexão exige reenviar só as partes que faltam, como o projeto pede. O custo é mais lógica de controle no cliente e na API, além de configurar o armazenamento para aceitar o envio pelo navegador.
+
+**Revisions:**
+
+- 2026-12-27 — Limite de tamanho definido em 10 GiB (10.737.418.240 bytes), conferido no início e no final do envio. Se exceder, o arquivo é apagado e o vídeo é marcado com erro. Rationale: AMB-2, limite e pontos de conferência não estavam definidos.
 
 ---
 
@@ -198,6 +207,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 
 **Justificativa:** A fase pede streaming, metadados e miniatura, mas não conversão. O vídeo fica pronto rapidamente, com um único arquivo para assistir e baixar. O custo é aceitar apenas formatos e codecs que os navegadores tocam, sem ajuste de qualidade. Como o original é guardado, a conversão pode ser acrescentada depois.
 
+**Revisions:**
+
+- 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio; WebM com vídeo VP8 ou VP9 e áudio Vorbis ou Opus. Rationale: AMB-2, contêineres e codecs aceitos não estavam definidos.
+
 ---
 
 ## TD-06: Streaming and Download Delivery
@@ -233,6 +246,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 **Decision:** A (Presigned GET URLs from a private bucket)
 
 **Justificativa:** O bucket é privado e a API só entrega um endereço temporário depois de verificar o acesso. Os bytes não passam pela API, e o mesmo mecanismo serve para streaming e download. O custo é que o endereço pode ser compartilhado até expirar. O acesso por intermédio da API daria revogação imediata, mas concentraria nela todo o tráfego.
+
+**Revisions:**
+
+- 2026-12-27 — Nesta fase, só o dono do vídeo pode assistir e baixar. A URL pré-assinada de GET vale 6 horas. Rationale: AMB-1, acesso antes da Fase 04 e validade da URL não estavam definidos.
 
 ---
 
@@ -401,6 +418,112 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 
 ---
 
+## TD-12: File Storage Service
+
+**Scope:** Backend
+
+**Capability:** Serviço de armazenamento de arquivos (vídeos e thumbnails)
+
+**Context:** TD-02, TD-04, TD-06 and TD-11 assume an S3-compatible private bucket, but none fixes the storage image or the bucket and key layout. The original `minio/minio` image is no longer available (see the findings at the top of this document).
+
+**Options:**
+
+### Option A: `pgsty/silo` image with a pinned version
+- Community-maintained MinIO fork, published as a ready-made image and accessed only through the standard S3 API.
+
+### Option B: MinIO built from source
+- The upstream community edition, compiled by the project because it is now distributed as source only.
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Use the image `pgsty/silo:RELEASE.2026-12-16T00-00-00Z`. Keep one private bucket for videos and thumbnails, with keys `videos/{id}/original.<ext>` and `videos/{id}/thumbnail.jpg`. Access storage through the AWS SDK v3 S3 client and presigner. For the 48h storage expiry of TD-11, silo provides `MINIO_API_STALE_UPLOADS_EXPIRY` (default 24h), confirmed in the documentation of the pinned version.
+
+**Decision:** A (`pgsty/silo` image with a pinned version)
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+**Justificativa:** O MinIO original foi arquivado e suas imagens prontas deixaram de estar disponíveis. O `pgsty/silo` é uma continuação mantida pela comunidade e compatível com a API S3, com versão fixada para o ambiente ser reproduzível; a `RELEASE.2026-12-16T00-00-00Z` já tinha algum tempo de uso. Um único bucket privado basta, porque nesta fase tudo tem a mesma regra de acesso. O SDK oficial da AWS permite trocar para o S3 em produção por configuração. O custo é depender de um mantenedor que não é o original.
+
+---
+
+## TD-13: Storage Endpoints for Presigned URLs
+
+**Scope:** Cross-layer
+
+**Capability:** Transversal — covers: "Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance", "Reprodução via streaming (sem necessidade de download completo)", "Download do vídeo pelo usuário", "Processamento automático do vídeo após upload (extração de duração e metadados)"
+
+**Context:** The host is part of a presigned URL's signature. The worker reads storage from inside the Docker network (TD-04), while clients upload and stream from outside it (TD-02, TD-06), so one address does not serve both.
+
+**Options:**
+
+### Option A: Separate internal and public endpoints
+- Two endpoints in configuration; each URL is signed for the endpoint its consumer uses.
+
+### Option B: One hostname resolvable from both networks
+- A single endpoint, with name resolution arranged inside and outside Docker.
+
+### Option C: Reverse proxy in front of storage
+- A proxy exposes one address and forwards requests to storage.
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Configure an internal endpoint, using the Compose service name, for the API and worker, and a separate public endpoint for URLs handed to clients. Never rewrite the host after signing. Configure CORS on storage for browser uploads, exposing `ETag` as TD-02 requires.
+
+**Decision:** A (Separate internal and public endpoints, with CORS configured)
+
+**Justificativa:** A assinatura da URL inclui o host, e o worker e o cliente acessam o armazenamento por redes diferentes. Com um endereço interno e um público, a assinatura confere nos dois casos sem alterar o computador de quem roda o projeto. O custo é manter duas configurações coerentes.
+
+---
+
+## TD-14: FFmpeg Integration and Extraction Rules
+
+**Scope:** Backend
+
+**Capability:** Transversal — covers: "Processamento automático do vídeo após upload (extração de duração e metadados)", "Geração automática de thumbnail a partir de um frame do vídeo"
+
+**Context:** TD-03 and TD-04 define where the worker runs and how it reads the file, but not how FFmpeg/ffprobe is provided and called, which metadata is stored, or which frame becomes the thumbnail.
+
+**Options:**
+
+### Option A: Binaries in the worker image, called through `child_process`
+- FFmpeg and ffprobe are installed in the worker's image and run directly by Node.
+
+### Option B: Node wrapper library
+- A library builds and runs the FFmpeg commands.
+
+### Option C: Binaries supplied by npm packages
+- The binaries are installed as project dependencies instead of in the image.
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Install FFmpeg/ffprobe in the worker image and call them through Node's `child_process`. Store duration, width, height, codecs, size and bitrate. Take the thumbnail at 10% of the duration and save it as JPEG, 1280 px wide, keeping the aspect ratio and never upscaling.
+
+**Decision:** A (Binaries in the worker image, called through `child_process`)
+
+**Justificativa:** São poucos comandos, e ler diretamente a saída e o código de erro facilita separar falhas passageiras de definitivas (TD-10). A biblioteca `fluent-ffmpeg` está arquivada. A miniatura a 10% da duração evita telas pretas do início e funciona com vídeos curtos ou longos. O custo é montar os argumentos e interpretar a saída no próprio código.
+
+---
+
+## TD-15: Scheduler for Reconciliation and Cleanup
+
+**Scope:** Backend
+
+**Capability:** Transversal — covers: "Serviço de processamento em segundo plano (filas)", "Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance", "Processamento automático do vídeo após upload (extração de duração e metadados)"
+
+**Context:** TD-09 requires periodic reconciliation and TD-11 requires scheduled cleanup, but neither defines what triggers them, or in which process they run.
+
+**Options:**
+
+### Option A: BullMQ repeatable jobs
+- The queue from TD-01 schedules the jobs and a worker executes them.
+
+### Option B: In-process scheduler
+- A scheduler such as `@nestjs/schedule` runs inside an application process.
+
+### Option C: External cron
+- A scheduler outside the application triggers the tasks.
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Schedule both tasks as BullMQ repeatable jobs executed by the worker. In BullMQ 6 the API for this is Job Schedulers (`queue.upsertJobScheduler`); the old `repeat` option was removed. Upserting with a fixed scheduler ID replaces the existing schedule, so multiple instances do not duplicate it.
+
+**Decision:** A (BullMQ repeatable jobs, executed by the worker)
+
+**Justificativa:** Reaproveita a fila já escolhida, sem nova biblioteca nem peça de infraestrutura, e cada execução é processada por um único worker, mesmo com várias cópias. O custo é que as rondas dependem do Redis estar disponível.
+
+---
+
 ## Decisions Summary
 
 | ID | Scope | Decision | Recommendation | Choice |
@@ -416,6 +539,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 | TD-09 | Backend | Reliable Job Publishing After Upload | A (Reconciliation); C if TD-01 = B | A |
 | TD-10 | Backend | Processing Failure Policy | B (Classified errors with retries) | B |
 | TD-11 | Backend | Abandoned Upload Cleanup | C (Scheduled cleanup + storage expiry) | C |
+| TD-12 | Backend | File Storage Service | — (decided by the user) | A |
+| TD-13 | Cross-layer | Storage Endpoints for Presigned URLs | — (decided by the user) | A |
+| TD-14 | Backend | FFmpeg Integration and Extraction Rules | — (decided by the user) | A |
+| TD-15 | Backend | Scheduler for Reconciliation and Cleanup | — (decided by the user) | A |
 
 ## Research Notes
 

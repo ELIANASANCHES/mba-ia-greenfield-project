@@ -3,7 +3,8 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-27T11:50:39-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T20:56:56-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T21:37:57-03:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-27T11:50:39-03:00"
   docs/phases/phase-02-auth/context.md: "2026-12-27T11:50:39-03:00"
@@ -48,17 +49,25 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | phase | Backend | Queue Technology | decided | A (BullMQ + Redis) | — |
+| phase-03-videos/TD-01 | phase | Backend | Queue Technology | decided | A (BullMQ + Redis) | bullmq, @nestjs/bullmq, ioredis |
+|     └─ Last revision: 2026-12-27 — Bibliotecas registradas: `bullmq` ^6.9.3, `@nestjs/bullmq` ^11.0.5 e `ioredis` ^6.2.0. O `@nestjs/bullmq` fica… | | | | | | |
 | phase-03-videos/TD-02 | phase | Cross-layer | Upload Protocol for Files up to 10GB | decided | A (Presigned S3 multipart) | — |
+|     └─ Last revision: 2026-12-27 — Limite de tamanho definido em 10 GiB (10.737.418.240 bytes), conferido no início… | | | | | | |
 | phase-03-videos/TD-03 | phase | Backend | Video Worker Topology | decided | A (Separate container, same codebase) | — |
 | phase-03-videos/TD-04 | phase | Backend | Worker Access to the Source Video | decided | A (Read over HTTP with a presigned URL) | — |
 | phase-03-videos/TD-05 | phase | Cross-layer | Playback Format | decided | A (Serve the original file with HTTP Range) | — |
+|     └─ Last revision: 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio;… | | | | | | |
 | phase-03-videos/TD-06 | phase | Cross-layer | Streaming and Download Delivery | decided | A (Presigned GET URLs from a private bucket) | — |
+|     └─ Last revision: 2026-12-27 — Nesta fase, só o dono do vídeo pode assistir e baixar. A… | | | | | | |
 | phase-03-videos/TD-07 | phase | Cross-layer | Unique Video URL Identifier | decided | B (Random short ID in a unique column) | — |
 | phase-03-videos/TD-08 | phase | Cross-layer | Video Status Lifecycle | decided | B (Separate processing and publication status) | — |
 | phase-03-videos/TD-09 | phase | Backend | Reliable Job Publishing After Upload | decided | A (Publish after commit, with periodic reconciliation) | — |
 | phase-03-videos/TD-10 | phase | Backend | Processing Failure Policy | decided | B (Classified errors with automatic retries) | — |
 | phase-03-videos/TD-11 | phase | Backend | Abandoned Upload Cleanup | decided | C (Scheduled cleanup + storage expiry), 24h na aplicação e 48h no armazenamento | — |
+| phase-03-videos/TD-12 | phase | Backend | File Storage Service | decided | A (`pgsty/silo` image with a pinned version) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+| phase-03-videos/TD-13 | phase | Cross-layer | Storage Endpoints for Presigned URLs | decided | A (Separate internal and public endpoints, with CORS configured) | — |
+| phase-03-videos/TD-14 | phase | Backend | FFmpeg Integration and Extraction Rules | decided | A (Binaries in the worker image, called through `child_process`) | — |
+| phase-03-videos/TD-15 | phase | Backend | Scheduler for Reconciliation and Cleanup | decided | A (BullMQ repeatable jobs, executed by the worker) | — |
 
 _Source files:_
 
@@ -68,27 +77,35 @@ _Source files:_
 
 | Capability (from project-plan.md) | Covered by |
 |-----------------------------------|------------|
-| Serviço de armazenamento de arquivos (vídeos e thumbnails) | — |
-| Serviço de processamento em segundo plano (filas) | phase-03-videos/TD-01, phase-03-videos/TD-03, phase-03-videos/TD-09 |
-| Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance | phase-03-videos/TD-02, phase-03-videos/TD-11 |
+| Serviço de armazenamento de arquivos (vídeos e thumbnails) | phase-03-videos/TD-12 |
+| Serviço de processamento em segundo plano (filas) | phase-03-videos/TD-01, phase-03-videos/TD-03, phase-03-videos/TD-09, phase-03-videos/TD-15 |
+| Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance | phase-03-videos/TD-02, phase-03-videos/TD-11, phase-03-videos/TD-13, phase-03-videos/TD-15 |
 | Pré-cadastro automático do vídeo como rascunho ao iniciar o upload | phase-03-videos/TD-08, phase-03-videos/TD-11 |
-| Processamento automático do vídeo após upload (extração de duração e metadados) | phase-03-videos/TD-03, phase-03-videos/TD-04, phase-03-videos/TD-08, phase-03-videos/TD-09, phase-03-videos/TD-10 |
-| Geração automática de thumbnail a partir de um frame do vídeo | phase-03-videos/TD-03, phase-03-videos/TD-04 |
+| Processamento automático do vídeo após upload (extração de duração e metadados) | phase-03-videos/TD-03, phase-03-videos/TD-04, phase-03-videos/TD-08, phase-03-videos/TD-09, phase-03-videos/TD-10, phase-03-videos/TD-13, phase-03-videos/TD-14, phase-03-videos/TD-15 |
+| Geração automática de thumbnail a partir de um frame do vídeo | phase-03-videos/TD-03, phase-03-videos/TD-04, phase-03-videos/TD-14 |
 | URL única por vídeo, sem conflito com outros vídeos | phase-03-videos/TD-07 |
-| Reprodução via streaming (sem necessidade de download completo) | phase-03-videos/TD-05, phase-03-videos/TD-06 |
-| Download do vídeo pelo usuário | phase-03-videos/TD-06 |
+| Reprodução via streaming (sem necessidade de download completo) | phase-03-videos/TD-05, phase-03-videos/TD-06, phase-03-videos/TD-13 |
+| Download do vídeo pelo usuário | phase-03-videos/TD-06, phase-03-videos/TD-13 |
 
 ## Decisions Detail
 
 ### phase-03-videos/TD-01
 
 **Recommendation:** automatic lock renewal and the official NestJS module fit long FFmpeg jobs with the least custom code, and a separate queue matches the architecture diagram. The cost is Redis plus the publish gap in TD-09. Option B is a close second, and the better choice if avoiding new infrastructure matters more than integration effort.
-**Libraries:** —
+**Libraries:** bullmq, @nestjs/bullmq, ioredis
+
+**Revisions:**
+
+- 2026-12-27 — Bibliotecas registradas: `bullmq` ^6.9.3, `@nestjs/bullmq` ^11.0.5 e `ioredis` ^6.2.0. O `@nestjs/bullmq` fica na linha 11.x porque a 12.x é distribuída só como ESM; a 11.0.5 aceita BullMQ 6 e NestJS 11. O `ioredis` é dependência direta porque o BullMQ 6 o declara como peer opcional e não o instala. Rationale: IC-1, a decisão não registrava bibliotecas.
 
 ### phase-03-videos/TD-02
 
 **Recommendation:** it is the only option that keeps 10GB transfers off both Node servers while supporting resume, and it follows the direction already recorded in the BFF decision. What is lost is simplicity: the client and the control endpoints carry more logic than with tus.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-27 — Limite de tamanho definido em 10 GiB (10.737.418.240 bytes), conferido no início e no final do envio. Se exceder, o arquivo é apagado e o vídeo é marcado com erro. Rationale: AMB-2, limite e pontos de conferência não estavam definidos.
 
 ### phase-03-videos/TD-03
 
@@ -105,10 +122,18 @@ _Source files:_
 **Recommendation:** it meets the streaming bullet within the processing scope the plan defines. The loss is real: no adaptive quality, and unsupported codecs are rejected rather than converted. Keeping the original leaves Options B and C open later.
 **Libraries:** —
 
+**Revisions:**
+
+- 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio; WebM com vídeo VP8 ou VP9 e áudio Vorbis ou Opus. Rationale: AMB-2, contêineres e codecs aceitos não estavam definidos.
+
 ### phase-03-videos/TD-06
 
 **Recommendation:** it keeps video bytes off the Node servers while leaving the access check in the API, ready for Phase 04 visibility rules. The trade-off is managing URL expiry during long sessions.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-27 — Nesta fase, só o dono do vídeo pode assistir e baixar. A URL pré-assinada de GET vale 6 horas. Rationale: AMB-1, acesso antes da Fase 04 e validade da URL não estavam definidos.
 
 ### phase-03-videos/TD-07
 
@@ -133,6 +158,26 @@ _Source files:_
 ### phase-03-videos/TD-11
 
 **Recommendation:** 10GB leftovers are costly enough to justify a safety net, and it adds only configuration to Option B. A resume window must be chosen with it; 24h in the application and 48h or more in storage is a reasonable start.
+**Libraries:** —
+
+### phase-03-videos/TD-12
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Use the image `pgsty/silo:RELEASE.2026-12-16T00-00-00Z`. Keep one private bucket for videos and thumbnails, with keys `videos/{id}/original.<ext>` and `videos/{id}/thumbnail.jpg`. Access storage through the AWS SDK v3 S3 client and presigner. For the 48h storage expiry of TD-11, silo provides `MINIO_API_STALE_UPLOADS_EXPIRY` (default 24h), confirmed in the documentation of the pinned version.
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+### phase-03-videos/TD-13
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Configure an internal endpoint, using the Compose service name, for the API and worker, and a separate public endpoint for URLs handed to clients. Never rewrite the host after signing. Configure CORS on storage for browser uploads, exposing `ETag` as TD-02 requires.
+**Libraries:** —
+
+### phase-03-videos/TD-14
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Install FFmpeg/ffprobe in the worker image and call them through Node's `child_process`. Store duration, width, height, codecs, size and bitrate. Take the thumbnail at 10% of the duration and save it as JPEG, 1280 px wide, keeping the aspect ratio and never upscaling.
+**Libraries:** —
+
+### phase-03-videos/TD-15
+
+**Recommendation:** Decided directly by the user, without a comparative recommendation. Schedule both tasks as BullMQ repeatable jobs executed by the worker. In BullMQ 6 the API for this is Job Schedulers (`queue.upsertJobScheduler`); the old `repeat` option was removed. Upserting with a fixed scheduler ID replaces the existing schedule, so multiple instances do not duplicate it.
 **Libraries:** —
 
 ## Inherited Decisions Detail
@@ -302,7 +347,9 @@ _Source files:_
 
 ## Non-UI / Deferred Capabilities
 
-_None._
+| Capability | Status | Rationale | TD refs |
+|-----------|--------|-----------|---------|
+| Telas de upload e de reprodução de vídeo | deferred | Fase 03 é só de backend, por decisão do usuário (AMB-4); as telas ficam para uma fase posterior. | phase-03-videos/TD-02, phase-03-videos/TD-05, phase-03-videos/TD-06, phase-03-videos/TD-07, phase-03-videos/TD-08, phase-03-videos/TD-13 |
 
 ## Testing Requirements
 
