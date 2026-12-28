@@ -210,6 +210,7 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 **Revisions:**
 
 - 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio; WebM com vídeo VP8 ou VP9 e áudio Vorbis ou Opus. Rationale: AMB-2, contêineres e codecs aceitos não estavam definidos.
+- 2026-12-27 — MKV recusado: o worker lê o DocType no início do arquivo e classifica `matroska` como `UNSUPPORTED_FORMAT`, mesmo com codecs de WebM. Rationale: o `ffprobe` identifica MKV e WebM da mesma forma, e só o DocType os distingue.
 
 ---
 
@@ -317,6 +318,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 
 **Justificativa:** Processamento e publicação mudam por motivos diferentes: um pelo sistema, outro pelo usuário. O vídeo permanece rascunho durante o processamento, e a Fase 04 acrescenta a publicação sem refazer o ciclo. O custo é consultar dois campos, um deles ainda com um único valor.
 
+**Revisions:**
+
+- 2026-12-27 — Estado `uploaded` incluído em `processing_status`: `uploading → uploaded → processing → ready | failed`. Rationale: distinguir vídeo à espera de vídeo em processamento, inclusive com a fila indisponível.
+
 ---
 
 ## TD-09: Reliable Job Publishing After Upload
@@ -382,6 +387,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 **Decision:** B (Classified errors with automatic retries)
 
 **Justificativa:** Falhas passageiras são repetidas até 3 vezes, com intervalos crescentes, e falhas definitivas marcam o vídeo como failed na hora, com o código do motivo. O usuário recebe resposta rápida. O custo é classificar os erros do FFmpeg. O reprocessamento manual ficou fora por não ser pedido na fase.
+
+**Revisions:**
+
+- 2026-12-27 — Arquivo original apagado em falha definitiva (`INVALID_MEDIA`, `UNSUPPORTED_FORMAT`) e mantido quando as tentativas de uma falha passageira se esgotam (`PROCESSING_FAILED`). Rationale: o destino do original após a falha não estava definido.
 
 ---
 

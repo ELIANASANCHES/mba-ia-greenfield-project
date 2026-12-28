@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-27T11:50:39-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T21:43:38-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T22:10:50-03:00"
   docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-27T11:50:39-03:00"
@@ -56,13 +56,15 @@ sources_mtime:
 | phase-03-videos/TD-03 | phase | Backend | Video Worker Topology | decided | A (Separate container, same codebase) | — |
 | phase-03-videos/TD-04 | phase | Backend | Worker Access to the Source Video | decided | A (Read over HTTP with a presigned URL) | — |
 | phase-03-videos/TD-05 | phase | Cross-layer | Playback Format | decided | A (Serve the original file with HTTP Range) | — |
-|     └─ Last revision: 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio;… | | | | | | |
+|     └─ Last revision: 2026-12-27 — MKV recusado: o worker lê o DocType no início do arquivo e classifica… | | | | | | |
 | phase-03-videos/TD-06 | phase | Cross-layer | Streaming and Download Delivery | decided | A (Presigned GET URLs from a private bucket) | — |
 |     └─ Last revision: 2026-12-27 — Nesta fase, só o dono do vídeo pode assistir e baixar. A… | | | | | | |
 | phase-03-videos/TD-07 | phase | Cross-layer | Unique Video URL Identifier | decided | B (Random short ID in a unique column) | — |
 | phase-03-videos/TD-08 | phase | Cross-layer | Video Status Lifecycle | decided | B (Separate processing and publication status) | — |
+|     └─ Last revision: 2026-12-27 — Estado `uploaded` incluído em `processing_status`: `uploading → uploaded →… | | | | | | |
 | phase-03-videos/TD-09 | phase | Backend | Reliable Job Publishing After Upload | decided | A (Publish after commit, with periodic reconciliation) | — |
 | phase-03-videos/TD-10 | phase | Backend | Processing Failure Policy | decided | B (Classified errors with automatic retries) | — |
+|     └─ Last revision: 2026-12-27 — Arquivo original apagado em falha definitiva (`INVALID_MEDIA`,… | | | | | | |
 | phase-03-videos/TD-11 | phase | Backend | Abandoned Upload Cleanup | decided | C (Scheduled cleanup + storage expiry), 24h na aplicação e 48h no armazenamento | — |
 | phase-03-videos/TD-12 | phase | Backend | File Storage Service | decided | A (`pgsty/silo` image with a pinned version) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
 | phase-03-videos/TD-13 | phase | Cross-layer | Storage Endpoints for Presigned URLs | decided | A (Separate internal and public endpoints, with CORS configured) | — |
@@ -125,6 +127,7 @@ _Source files:_
 **Revisions:**
 
 - 2026-12-27 — Formatos aceitos: MP4 com vídeo H.264 e áudio AAC ou sem áudio; WebM com vídeo VP8 ou VP9 e áudio Vorbis ou Opus. Rationale: AMB-2, contêineres e codecs aceitos não estavam definidos.
+- 2026-12-27 — MKV recusado: o worker lê o DocType no início do arquivo e classifica `matroska` como `UNSUPPORTED_FORMAT`, mesmo com codecs de WebM. Rationale: o `ffprobe` identifica MKV e WebM da mesma forma, e só o DocType os distingue.
 
 ### phase-03-videos/TD-06
 
@@ -145,6 +148,10 @@ _Source files:_
 **Recommendation:** draft and processing state vary independently, and separating them now avoids an enum migration in Phase 04. The cost is one column that does little until then.
 **Libraries:** —
 
+**Revisions:**
+
+- 2026-12-27 — Estado `uploaded` incluído em `processing_status`: `uploading → uploaded → processing → ready | failed`. Rationale: distinguir vídeo à espera de vídeo em processamento, inclusive com a fila indisponível.
+
 ### phase-03-videos/TD-09
 
 **Recommendation:** **Option A (reconciliation)** if TD-01 selects A, C, or D — it closes the gap with the least machinery for one event type. If TD-01 selects B, choose **Option C**.
@@ -154,6 +161,10 @@ _Source files:_
 
 **Recommendation:** it gives fast feedback on bad files and recovers from short outages within the phase scope. Option C is worth its cost if re-uploading 10GB after an outage is unacceptable to you.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-27 — Arquivo original apagado em falha definitiva (`INVALID_MEDIA`, `UNSUPPORTED_FORMAT`) e mantido quando as tentativas de uma falha passageira se esgotam (`PROCESSING_FAILED`). Rationale: o destino do original após a falha não estava definido.
 
 ### phase-03-videos/TD-11
 

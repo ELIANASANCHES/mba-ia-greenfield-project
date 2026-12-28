@@ -3,9 +3,9 @@ kind: phase
 name: phase-03-videos
 test_specs_aware: true
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-27T21:51:48-03:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-27T22:10:50-03:00"
   docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T21:43:38-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T22:10:50-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
 ---
 
@@ -156,7 +156,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 2. Add `ChannelsService.findByUserId`, and the five video exceptions from the Error Catalog to `src/common/exceptions/domain.exception.ts`
 3. Create `src/videos/video-uploads.service.ts` with `start` — reject oversized files with `VIDEO_TOO_LARGE` (per `phase-03-videos/TD-02`), open the multipart upload for `videos/{id}/original.<ext>` (per `phase-03-videos/TD-12`), then insert the draft (per `phase-03-videos/TD-08`). Retry with a new `public_id` on a unique violation, up to 5 times; abort the multipart upload if the insert fails for good
 4. Create `src/videos/dto/create-video.dto.ts` and the response DTO, per API Contracts → POST /videos
-5. Create `src/videos/videos.controller.ts` — `POST /videos` with OpenAPI decorators (per `openapi-docs-nestjs/TD-01`) and `@SkipThrottle()` on the class (per `phase-02-auth/TD-08`). Import `StorageModule` in `VideosModule`
+5. Create `src/videos/videos.controller.ts` — `POST /videos` with OpenAPI decorators (per `openapi-docs-nestjs/TD-01`) and `@Throttle({ default: { limit: 100, ttl: 60000 } })` on the class, which replaces the global limit of 10 for every video endpoint (per `phase-02-auth/TD-08`). Import `StorageModule` in `VideosModule`
 
 **Tests:**
 
@@ -167,6 +167,8 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 | `VideoUploadsService` | Integration (real DB and storage): draft row and open multipart upload | `src/videos/video-uploads.service.integration-spec.ts` |
 | `ChannelsService` | Integration: `findByUserId` | `src/channels/channels.service.integration-spec.ts` |
 
+The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. `/plan-test-specs` writes it from the acceptance criterion below.
+
 **Dependencies:** SI-03.2 — multipart operations; SI-03.4 — `Video` entity
 
 **Acceptance criteria:**
@@ -176,7 +178,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 - `POST /videos` with `size_bytes` 10737418241 returns `413` with `VIDEO_TOO_LARGE`, and no video is created
 - `POST /videos` with `content_type: "video/x-msvideo"` returns `400` with `VALIDATION_ERROR`
 - `POST /videos` without an access token returns `401`
-- More than 10 requests in one minute from the same IP are not answered with `429`
+- Within one minute, the first 100 requests from the same IP to `POST /videos` are not answered with `429`, and the 101st is
 
 ---
 
@@ -288,7 +290,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 
 1. Create `src/video-processing/ffmpeg.service.ts` with `probe(url)` — run `ffprobe` with JSON output through `child_process` with an argument array, never a shell, and a timeout; return container, duration, displayed width and height (considering rotation), codecs and bitrate (per `phase-03-videos/TD-14`, `phase-03-videos/TD-04`)
 2. Add `extractThumbnail(url, durationSeconds)` — seek to 10% of the duration before opening the input, so only part of the file is read; return one JPEG at most 1280 px wide, keeping the aspect ratio and never upscaling (per `phase-03-videos/TD-14`)
-3. Create `src/video-processing/media-format.util.ts` — accept only the containers and codecs in Validation Rules — Upload, and require the container to match `content_type` (per `phase-03-videos/TD-05`). `ffprobe` reports MOV like MP4 and MKV like WebM: reject MOV by its major brand, and accept that an MKV with WebM codecs passes
+3. Create `src/video-processing/media-format.util.ts` — accept only the containers and codecs in Validation Rules — Upload, and require the container to match `content_type` (per `phase-03-videos/TD-05`). `ffprobe` reports MOV like MP4 and MKV like WebM: reject MOV by its major brand, and MKV by its DocType. For the DocType, `probe` reads the start of the file with a Range request and a parser in this util extracts the value from the EBML header; only `webm` is accepted, so `matroska` is `UNSUPPORTED_FORMAT` even with WebM codecs
 4. Create `src/video-processing/video-processing.errors.ts` — permanent errors carrying `INVALID_MEDIA` or `UNSUPPORTED_FORMAT`, and a transient error (per `phase-03-videos/TD-10`). Unreadable data, no video stream or no duration is permanent; timeouts, network failures and unrecognized failures are transient. Remove presigned URLs from messages and logs
 5. Create `src/video-processing/video-processing.module.ts` and import it only in `WorkerModule` (per `phase-03-videos/TD-03`)
 
@@ -296,8 +298,8 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
-| `media-format.util` | Unit: every accepted combination, video without audio, rejected containers and codecs, mismatch with `content_type` | `src/video-processing/media-format.util.spec.ts` |
-| `FfmpegService` | Integration (real FFmpeg and storage; short samples generated with FFmpeg): MP4 and WebM metadata, rotated video, thumbnail size, corrupt file, unreachable URL | `src/video-processing/ffmpeg.service.integration-spec.ts` |
+| `media-format.util` | Unit: every accepted combination, video without audio, rejected containers and codecs, mismatch with `content_type`, DocType `webm` accepted and `matroska` rejected with the same codecs | `src/video-processing/media-format.util.spec.ts` |
+| `FfmpegService` | Integration (real FFmpeg and storage; short samples generated with FFmpeg): MP4 and WebM metadata, MKV with VP9 and Opus rejected, rotated video, thumbnail size, corrupt file, unreachable URL | `src/video-processing/ffmpeg.service.integration-spec.ts` |
 | `VideoProcessingModule` | Unit: compilation | `src/video-processing/video-processing.module.spec.ts` |
 
 **Dependencies:** SI-03.8 — FFmpeg in the image and `WorkerModule`; SI-03.2 — presigned URLs for the worker
@@ -308,6 +310,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 - A 640x360 video yields a 640x360 thumbnail
 - A video without audio is accepted and has no audio codec
 - An MP4 with HEVC video is classified as `UNSUPPORTED_FORMAT`; a text file renamed to `.mp4` as `INVALID_MEDIA`
+- An MKV with VP9 video and Opus audio, sent as `video/webm`, is classified as `UNSUPPORTED_FORMAT`
 - An unreachable storage host is classified as transient, not as an invalid file
 
 ---
@@ -319,7 +322,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 **Technical actions:**
 
 1. Create `src/video-processing/video-processing.service.ts` with the job flow — skip videos already `ready` or `failed`, change to `processing`, probe the source through an internal presigned URL (per `phase-03-videos/TD-04`), check the format, store the thumbnail at `videos/{id}/thumbnail.jpg`, then save metadata, `thumbnail_key` and `ready` in one update
-2. Add the failure policy (per `phase-03-videos/TD-10`) — a permanent error marks the video `failed` with its code at once; a transient error propagates for retry and, on the last attempt, marks it `failed` with `PROCESSING_FAILED`. The original file is kept
+2. Add the failure policy (per `phase-03-videos/TD-10`) — a permanent error marks the video `failed` with its code at once and then deletes the original file; an error in that deletion is logged and does not change the result. A transient error propagates for retry and, on the last attempt, marks the video `failed` with `PROCESSING_FAILED` and keeps the original file
 3. Create `src/video-processing/video-processing.processor.ts` — a thin `WorkerHost` on `video-processing` with concurrency 1 that calls the service and turns permanent errors into `UnrecoverableError` (per `phase-03-videos/TD-01`)
 4. Register the service and processor in `VideoProcessingModule`, importing `VideosModule` (which exports `TypeOrmModule`), `StorageModule` and `VideoJobsModule`
 
@@ -327,8 +330,8 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
-| `VideoProcessingService` | Unit: skip rules, permanent error, transient error before and on the last attempt | `src/video-processing/video-processing.service.spec.ts` |
-| `VideoProcessingService` | Integration (real DB, storage and FFmpeg): sample video to `ready`, unsupported video to `failed`, second run changes nothing | `src/video-processing/video-processing.service.integration-spec.ts` |
+| `VideoProcessingService` | Unit: skip rules, permanent error deletes the original, transient error before and on the last attempt keeps it, deletion error | `src/video-processing/video-processing.service.spec.ts` |
+| `VideoProcessingService` | Integration (real DB, storage and FFmpeg): sample video to `ready`, unsupported video to `failed` with the original deleted, retries exhausted to `failed` with the original still stored, second run changes nothing | `src/video-processing/video-processing.service.integration-spec.ts` |
 | `VideoProcessingProcessor` | Integration (real Redis): a queued job is consumed, and a permanent error is not retried | `src/video-processing/video-processing.processor.integration-spec.ts` |
 
 **Dependencies:** SI-03.9 — FFmpeg service and error classes; SI-03.7 — produces `uploaded` videos and jobs
@@ -336,8 +339,8 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 **Acceptance criteria:**
 
 - With the worker running, a completed MP4 upload reaches `ready` with duration, width, height, codecs and bitrate filled in, and its thumbnail exists in storage
-- A video with an unsupported codec becomes `failed` with `UNSUPPORTED_FORMAT` after a single attempt
-- With storage unavailable during all 3 attempts, the video becomes `failed` with `PROCESSING_FAILED`; if storage recovers before the last attempt, it becomes `ready`
+- A video with an unsupported codec becomes `failed` with `UNSUPPORTED_FORMAT` after a single attempt, and its original file is gone from storage; the same happens with `INVALID_MEDIA`
+- With storage unavailable during all 3 attempts, the video becomes `failed` with `PROCESSING_FAILED` and its original file is kept; if storage recovers before the last attempt, it becomes `ready`
 - Processing the same video twice leaves one thumbnail and the same metadata
 - API requests are answered normally while a video is being processed
 
@@ -349,7 +352,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 
 **Technical actions:**
 
-1. Create `src/video-maintenance/video-reconciliation.service.ts` — for videos `uploaded` or `processing` and unchanged for 10 minutes, act on the job state from `VideoJobsService`: missing republishes, failed marks the video `failed` with `PROCESSING_FAILED`, live does nothing (per `phase-03-videos/TD-09`)
+1. Create `src/video-maintenance/video-reconciliation.service.ts` — for videos `uploaded` or `processing` and unchanged for 10 minutes, act on the job state from `VideoJobsService`: missing republishes, failed marks the video `failed` with `PROCESSING_FAILED` and keeps the original file (per `phase-03-videos/TD-10`), live does nothing (per `phase-03-videos/TD-09`)
 2. Create `src/video-maintenance/upload-cleanup.service.ts` — for videos `uploading` for more than 24h, change them conditionally to `failed` with `UPLOAD_EXPIRED`, then abort the multipart upload and delete any assembled object, tolerating ones already gone (per `phase-03-videos/TD-11`)
 3. Create `src/video-maintenance/video-maintenance.processor.ts` — consumes `video-maintenance` and dispatches by job name. An error on one video is logged and does not stop the others
 4. On worker startup, register both schedules with `queue.upsertJobScheduler` and fixed IDs: reconciliation every 5 minutes, cleanup every hour (per `phase-03-videos/TD-15`). The old `repeat` option does not exist in BullMQ 6
@@ -409,6 +412,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 - `GET /videos/{publicId}/download-url` returns `200` with a URL that downloads the file under its original name, including accented names
 - `GET /videos/{publicId}/playback-url` and `/download-url` return `409` with `VIDEO_NOT_READY` while the video is processing
 - All three endpoints return `404` with `VIDEO_NOT_FOUND` for another user's video, and `401` without an access token
+- Within one minute, the first 100 status requests from the same IP to `GET /videos/{publicId}` are not answered with `429`, and the 101st is
 - `openapi.json` lists the seven video endpoints with the fields of their request bodies
 
 ---
@@ -429,7 +433,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 | failure_code | varchar(50) | nullable — set only when `processing_status = 'failed'`; values in Error Catalog |
 | original_filename | varchar(255) | not null — used as the download filename |
 | content_type | varchar(50) | not null, `video/mp4` or `video/webm` (`phase-03-videos/TD-05`) |
-| source_key | varchar(255) | not null — `videos/{id}/original.<ext>` |
+| source_key | varchar(255) | not null — `videos/{id}/original.<ext>`; keeps its value after the file is deleted by a failure |
 | thumbnail_key | varchar(255) | nullable — `videos/{id}/thumbnail.jpg`, set when processing succeeds |
 | upload_id | varchar(1024) | nullable, `select: false` — S3 multipart upload ID; cleared when the upload completes or is aborted |
 | size_bytes | bigint | not null — declared size at creation, replaced by the stored object's size at completion; mapped to `number` with a column transformer |
@@ -450,7 +454,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 | From | To | Trigger |
 |------|----|---------|
 | — | `uploading` | Upload started; the draft row is created |
-| `uploading` | `uploaded` | Multipart upload completed and size check passed |
+| `uploading` | `uploaded` | Multipart upload completed and size check passed. The video waits here for the worker, even while the queue is unavailable (`phase-03-videos/TD-08`) |
 | `uploading` | `failed` | Stored object exceeds the limit (`VIDEO_TOO_LARGE`), or 24h elapsed (`UPLOAD_EXPIRED`) |
 | `uploaded` | `processing` | Worker picked up the job |
 | `processing` | `processing` | Automatic retry after a transient error |
@@ -460,6 +464,8 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 ### API Contracts
 
 All endpoints are served by `nestjs-project` and require an access token. `{publicId}` is the video's `public_id`; the internal `id` is never exposed. File bytes never pass through the API: clients exchange them directly with storage through presigned URLs signed for the public endpoint (`phase-03-videos/TD-02`, `phase-03-videos/TD-06`, `phase-03-videos/TD-13`).
+
+Every endpoint also returns 429 above 100 requests per minute from the same IP (see Authorization Matrix). It comes from the throttler guard and has no code in the Error Catalog.
 
 #### POST /videos (SI-03.5)
 
@@ -631,7 +637,7 @@ Same as `playback-url`, but the URL makes storage send `Content-Disposition: att
 - `size_bytes`: required, integer, min 1; the 10 GiB limit is a domain rule (413), not a schema rule
 - `part_numbers`: required, 1 to 100 unique integers, each min 1; the upper bound is a domain rule (422)
 - `parts`: required, 1 to 160 items; `part_number` integer min 1, `etag` non-empty string
-- Declared `content_type` is only a first filter. The real container and codecs are checked by the worker: MP4 with H.264 video and AAC or no audio; WebM with VP8 or VP9 video and Vorbis or Opus audio (`phase-03-videos/TD-05`)
+- Declared `content_type` is only a first filter. The real container and codecs are checked by the worker: MP4 with H.264 video and AAC or no audio; WebM with VP8 or VP9 video and Vorbis or Opus audio. MKV is refused by its DocType (`matroska`), even with WebM codecs (`phase-03-videos/TD-05`)
 
 ### Authorization Matrix
 
@@ -649,7 +655,7 @@ Same as `playback-url`, but the URL makes storage send `Content-Disposition: att
 - Authenticated non-owners get 404 `VIDEO_NOT_FOUND`, not 403, so the API does not confirm that a video exists.
 - Owner-only access applies to this phase (`phase-03-videos/TD-06`); Phase 04 adds the visibility rules.
 - Presigned URLs work for anyone who holds them until they expire. The API checks access only when it issues them.
-- The global limit of 10 requests per minute per IP is meant for auth endpoints. The videos controller opts out with `@SkipThrottle()` (`phase-02-auth/TD-08`), because resuming an upload and polling the status exceed it.
+- The global limit of 10 requests per minute per IP is meant for auth endpoints. The videos controller raises it to 100 requests per minute with `@Throttle()` (`phase-02-auth/TD-08`), because sending parts and polling the status exceed 10, but the API must not be left unprotected. The throttler counts each endpoint separately.
 
 ### Error Catalog
 
@@ -670,8 +676,10 @@ HTTP errors use the inherited `{ statusCode, error, message }` format (`phase-02
 | VIDEO_TOO_LARGE | API | No | Stored object exceeds the limit at completion |
 | UPLOAD_EXPIRED | Worker (cleanup) | No | Upload not completed within 24h |
 | INVALID_MEDIA | Worker | No | ffprobe cannot read the file, or it has no video stream or duration |
-| UNSUPPORTED_FORMAT | Worker | No | Container or codecs outside the accepted list |
+| UNSUPPORTED_FORMAT | Worker | No | Container or codecs outside the accepted list, including any MKV |
 | PROCESSING_FAILED | Worker | After all attempts | Transient errors (storage, network, FFmpeg process) persisted through every retry, or the job stalled repeatedly |
+
+Only `PROCESSING_FAILED` keeps the original file in storage. `INVALID_MEDIA` and `UNSUPPORTED_FORMAT` delete it (`phase-03-videos/TD-10`), as do `VIDEO_TOO_LARGE` (`phase-03-videos/TD-02`) and `UPLOAD_EXPIRED` (`phase-03-videos/TD-11`).
 
 ### Events/Messages
 
@@ -692,7 +700,7 @@ Queue: `video-processing`
 **Trigger:** a video changes to `uploaded`
 **Delivery semantics:** at-least-once (per `phase-03-videos/TD-09`). The job uses `videoId` as `jobId`, so a job that still exists is not duplicated. Completed jobs are removed; failed jobs are kept for 7 days, which does not block anything because a `failed` video is never republished. The processor is idempotent: it skips videos already `ready` or `failed` and overwrites the same `thumbnail_key`.
 **Retries:** 3 attempts with exponential backoff starting at 30s for transient errors. Permanent errors (`INVALID_MEDIA`, `UNSUPPORTED_FORMAT`) throw `UnrecoverableError` and are not retried (per `phase-03-videos/TD-10`)
-**Final failure:** the processor marks the video `failed` with its `failure_code` before the job ends. Jobs that die outside the processor, such as repeated stalls after a worker crash, are closed by reconciliation.
+**Final failure:** the processor marks the video `failed` with its `failure_code` before the job ends, and deletes the original file only for permanent errors (per `phase-03-videos/TD-10`). Jobs that die outside the processor, such as repeated stalls after a worker crash, are closed by reconciliation.
 
 #### reconcile-video-jobs
 
