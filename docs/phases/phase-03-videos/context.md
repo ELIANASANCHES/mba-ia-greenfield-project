@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-27T11:50:39-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T21:37:57-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T21:43:38-03:00"
   docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-27T11:50:39-03:00"
