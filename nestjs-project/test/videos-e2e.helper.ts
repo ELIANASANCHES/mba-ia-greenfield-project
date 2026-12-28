@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import type { S3Client } from '@aws-sdk/client-s3';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
+import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
+import storageConfig from '../src/config/storage.config';
+import { MailService } from '../src/mail/mail.service';
+import { S3_INTERNAL_CLIENT } from '../src/storage/storage.constants';
+import { cleanAllTables } from '../src/test/create-test-data-source';
+import { removeTestBucket } from '../src/test/storage-bucket';
+
+const PASSWORD = 'password123';
+
+/** Application, database and temporary bucket shared by the video suites. */
+export class VideosE2eContext {
+  private constructor(
+    readonly app: INestApplication<App>,
+    readonly dataSource: DataSource,
+    private readonly bucket: string,
+  ) {}
+
+  static async create(): Promise<VideosE2eContext> {
+    const bucket = `videos-e2e-${randomUUID()}`;
+    process.env.STORAGE_BUCKET = bucket;
+    // `localhost:9000`, the default public host, is not reachable from here
+    process.env.STORAGE_PUBLIC_ENDPOINT = storageConfig().endpoint;
+
+    const module = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    const app = module.createNestApplication<INestApplication<App>>();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    app.useGlobalFilters(
+      new DomainExceptionFilter(),
+      new ValidationExceptionFilter(),
+    );
+    await app.init();
+    return new VideosE2eContext(app, module.get(DataSource), bucket);
+  }
+
+  async reset(): Promise<void> {
+    await cleanAllTables(this.dataSource);
+    this.app
+      .get<ThrottlerStorageService>(ThrottlerStorage, { strict: false })
+      .storage.clear();
+  }
+
+  async close(): Promise<void> {
+    await cleanAllTables(this.dataSource);
+    await removeTestBucket(
+      this.app.get<S3Client>(S3_INTERNAL_CLIENT, { strict: false }),
+      this.bucket,
+    );
+    await this.app.close();
+  }
+
+  /** Registers, confirms and logs in a user. Returns the access token. */
+  async signIn(email: string): Promise<string> {
+    const server = this.app.getHttpServer();
+    let token = '';
+    jest
+      .spyOn(
+        this.app.get(MailService, { strict: false }),
+        'sendConfirmationEmail',
+      )
+      .mockImplementationOnce((_email, _name, confirmationToken) => {
+        token = confirmationToken;
+        return Promise.resolve();
+      });
+
+    await request(server)
+      .post('/auth/register')
+      .send({ email, password: PASSWORD })
+      .expect(201);
+    await request(server)
+      .get('/auth/confirm-email')
+      .query({ token })
+      .expect(204);
+    const response = await request(server)
+      .post('/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    return (response.body as { access_token: string }).access_token;
+  }
+}

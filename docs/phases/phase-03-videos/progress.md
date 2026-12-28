@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/12 completed
+**SIs:** 5/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -44,9 +44,14 @@
   - `failure_code` and `content_type` are plain strings limited by length, as in the Data Model. The database does not check their values.
 
 ### SI-03.5 — Endpoint POST /videos
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 31 passing (public-id.util.spec.ts, video-uploads.service.spec.ts, video-uploads.service.integration-spec.ts, channels.service.spec.ts, channels.service.integration-spec.ts, videos.module.spec.ts, videos-create.e2e-spec.ts)
+- **Observations:**
+  - **Chosen values:** `public_id` collisions allow 5 retries after the first attempt (6 inserts at most), like the nickname retry in `ChannelsService`. The e2e suites of this phase use a 30s time limit, as the unit configuration does, because the default 5s was too short for the application to start on a busy machine.
+  - A user without a channel gets a 500 error, because registration always creates one and the Error Catalog has no code for it. No upload is opened in that case.
+  - The unique violation check of `ChannelsService` moved to `src/common/database/unique-violation.util.ts`, so both services share it.
+  - Added `src/test/storage-bucket.ts` and `test/videos-e2e.helper.ts`, which the plan does not name. The tests use their own temporary buckets.
+  - `videos.module.spec.ts` now loads the storage configuration, because `VideosModule` imports `StorageModule`.
 
 ### SI-03.6 — Endpoints for Sending and Resuming Parts
 - **Status:** pending
