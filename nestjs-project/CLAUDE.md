@@ -13,6 +13,8 @@ docker compose ps   # all services must show status "running"
 Then verify each infrastructure service is actually ready to accept connections — not just running:
 
 - **PostgreSQL:** `docker compose exec db pg_isready -U streamtube` — expect `accepting connections`
+- **Redis:** `docker compose exec redis redis-cli ping` — expect `PONG`
+- **Object storage:** `docker compose exec storage curl -fsS -o /dev/null -w "%{http_code}" http://localhost:9000/minio/health/live` — expect `200`
 
 Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
 
@@ -34,6 +36,8 @@ docker compose exec nestjs-api npm run start:dev
 Services:
 - `nestjs-api` — NestJS API, port `3000`
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `redis` — Redis 8, video queue (BullMQ), reachable only inside the Compose network at `redis:6379`
+- `storage` — S3-compatible object storage (`pgsty/silo`), port `9000`, credentials from `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` in `.env`. Containers use `STORAGE_ENDPOINT` (`http://storage:9000`); URLs handed to clients use `STORAGE_PUBLIC_ENDPOINT` (`http://localhost:9000`)
 
 All verification and teardown commands run on the **host machine**:
 
