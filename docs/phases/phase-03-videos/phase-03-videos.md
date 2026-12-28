@@ -215,6 +215,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 - `GET /videos/{publicId}/upload/parts` after an interrupted upload returns exactly the parts already stored, with number, ETag and size
 - Both endpoints return `404` with `VIDEO_NOT_FOUND` for another user's video, the same response as for an ID that does not exist
 - Both endpoints return `409` with `UPLOAD_NOT_IN_PROGRESS` 24h after the video was created
+- Both endpoints return `401` without an access token
 
 ---
 
@@ -250,6 +251,9 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 - `POST /videos/{publicId}/upload/complete` for a stored object above 10 GiB returns `413` with `VIDEO_TOO_LARGE`; the object is gone and the video is `failed`
 - A second `POST /videos/{publicId}/upload/complete` returns `409` with `UPLOAD_NOT_IN_PROGRESS` and queues no other job
 - With Redis stopped, `POST /videos/{publicId}/upload/complete` still returns `202` and the video stays `uploaded`
+- `POST /videos/{publicId}/upload/complete` with an empty `parts` list, repeated part numbers or an empty `etag` returns `400` with `VALIDATION_ERROR`, and the video stays `uploading`
+- `POST /videos/{publicId}/upload/complete` returns `404` with `VIDEO_NOT_FOUND` for another user's video, the same response as for an ID that does not exist
+- `POST /videos/{publicId}/upload/complete` without an access token returns `401`
 
 ---
 
