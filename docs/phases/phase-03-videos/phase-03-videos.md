@@ -145,7 +145,7 @@ Presigned URLs keep the host they were signed for, and `localhost:9000` is not r
 ### SI-03.5 — Endpoint POST /videos
 
 **Route:** POST /videos
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-create.plan.md`
 **Authorization:** Authenticated
 
 **Description:** Start an upload — open the multipart upload in storage and pre-register the video as a draft in the caller's channel.
@@ -185,7 +185,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 ### SI-03.6 — Endpoints for Sending and Resuming Parts
 
 **Route:** POST /videos/{publicId}/upload/part-urls, GET /videos/{publicId}/upload/parts
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-upload-parts.plan.md`
 **Authorization:** Owner
 
 **Description:** Give the client presigned URLs for each part and the list of parts already stored, so 10GB uploads bypass the API and can resume.
@@ -221,7 +221,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 ### SI-03.7 — Endpoint POST /videos/{publicId}/upload/complete
 
 **Route:** POST /videos/{publicId}/upload/complete
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-upload-complete.plan.md`
 **Authorization:** Owner
 
 **Description:** Assemble the uploaded file, enforce the size limit on the stored object and queue the video for processing.
@@ -382,7 +382,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 ### SI-03.12 — Endpoints for Status, Playback and Download
 
 **Route:** GET /videos/{publicId}, GET /videos/{publicId}/playback-url, GET /videos/{publicId}/download-url
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-playback-download.plan.md`
 **Authorization:** Owner
 
 **Description:** Let the owner follow processing, stream the video and download the original file.
