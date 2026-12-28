@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/12 completed
+**SIs:** 3/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -25,9 +25,14 @@
   - The application does not start while storage is unreachable, because the bucket check runs on init. This applies once `VideosModule` imports `StorageModule` (SI-03.5).
 
 ### SI-03.3 — Shared Core Module and Video Queue
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 13 passing (video-jobs.service.integration-spec.ts, video-jobs.service.spec.ts, video-jobs.module.spec.ts, core.module.spec.ts); 52 existing e2e tests passing
+- **Observations:**
+  - Checked by hand: with the `redis` container stopped, publishing was rejected after 2000ms.
+  - After a timeout the job can still be added when Redis returns. This is safe, because the job ID prevents duplicates and the processor is planned to be idempotent.
+  - With Redis down, closing the Nest application did not finish within 8s, because the queue's `close()` waits for the connection. The API has no shutdown hooks, so it is not affected today; the worker will have them (SI-03.8), and so will tests that stop Redis (SI-03.7).
+  - `VideoJobsModule` is not imported in `AppModule`; SI-03.7 imports it through `VideosModule`.
+  - Added `video-jobs.types.ts`, which the plan does not name. The integration test uses its own Redis key prefix, so it never touches development jobs.
 
 ### SI-03.4 — Video Entity and Migration
 - **Status:** pending
