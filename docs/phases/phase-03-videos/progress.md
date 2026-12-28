@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/12 completed
+**SIs:** 2/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -13,9 +13,16 @@
   - Out of scope: `MAIL_FROM` in `.env.example` is not quoted the way `CLAUDE.md` requires.
 
 ### SI-03.2 — Storage Module
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 16 passing (storage.service.integration-spec.ts, storage.module.spec.ts)
+- **Observations:**
+  - **Deviation:** `listParts` follows pagination with its own loop instead of the SDK's `paginateListParts`. The storage server answers the last page with `NextPartNumberMarker: 0`, and the SDK paginator ignores `IsTruncated`, so it restarted the listing forever. A test with 1001 parts covers it.
+  - **Chosen values:** worker GET URLs use the same 6h lifetime as client GET URLs, because the plan gives a single GET lifetime. Storage codes `InvalidPart`, `InvalidPartOrder` and `EntityTooSmall` count as an invalid part list.
+  - `headObject` returns `null` when the object does not exist, so SI-03.7 can tell an assembled object from a missing one.
+  - The attachment filename is already encoded here for quotes and non-ASCII names (RFC 6266), because the header would otherwise be invalid. SI-03.12 should pass the raw `original_filename`.
+  - The storage server accepts a repeated abort without error; other S3 servers may answer `NoSuchUpload`, which becomes `MultipartUploadNotFoundError`. SI-03.11 must tolerate both.
+  - Added `storage.errors.ts` and `storage.types.ts`, which the plan does not name. The tests use their own temporary bucket.
+  - The application does not start while storage is unreachable, because the bucket check runs on init. This applies once `VideosModule` imports `StorageModule` (SI-03.5).
 
 ### SI-03.3 — Shared Core Module and Video Queue
 - **Status:** pending
