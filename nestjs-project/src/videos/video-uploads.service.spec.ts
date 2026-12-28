@@ -3,14 +3,22 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
-import { VideoTooLargeException } from '../common/exceptions/domain.exception';
+import {
+  InvalidUploadPartsException,
+  UploadNotInProgressException,
+  VideoTooLargeException,
+} from '../common/exceptions/domain.exception';
+import { MultipartUploadNotFoundError } from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { CreateVideoDto } from './dto/create-video.dto';
-import { Video } from './entities/video.entity';
+import { Video, VideoProcessingStatus } from './entities/video.entity';
 import { VideoUploadsService } from './video-uploads.service';
+import { VideosService } from './videos.service';
 
 const USER_ID = 'user-id';
 const LIMIT = 10_737_418_240;
+const PART_SIZE = 67_108_864;
+const HOUR_MS = 60 * 60 * 1000;
 
 function uniqueViolation(column: string): QueryFailedError {
   return Object.assign(new QueryFailedError('INSERT', [], new Error()), {
@@ -24,10 +32,13 @@ describe('VideoUploadsService', () => {
     create: jest.fn((video: Partial<Video>) => ({ ...video })),
     insert: jest.fn(),
   };
+  const videosService = { findOwned: jest.fn() };
   const channelsService = { findByUserId: jest.fn() };
   const storageService = {
     createMultipartUpload: jest.fn(),
     abortMultipartUpload: jest.fn(),
+    presignUploadPart: jest.fn(),
+    listParts: jest.fn(),
   };
 
   let service: VideoUploadsService;
@@ -43,6 +54,7 @@ describe('VideoUploadsService', () => {
       providers: [
         VideoUploadsService,
         { provide: getRepositoryToken(Video), useValue: repository },
+        { provide: VideosService, useValue: videosService },
         { provide: ChannelsService, useValue: channelsService },
         { provide: StorageService, useValue: storageService },
       ],
@@ -147,6 +159,106 @@ describe('VideoUploadsService', () => {
       );
 
       await expect(service.start(USER_ID, dto)).rejects.toBe(error);
+    });
+  });
+
+  /** A 2-part video whose upload is open. */
+  function makeOpenUpload(overrides: Partial<Video> = {}): Partial<Video> {
+    return {
+      id: 'video-id',
+      public_id: 'public-id',
+      processing_status: VideoProcessingStatus.UPLOADING,
+      source_key: 'videos/video-id/original.mp4',
+      upload_id: 'upload-id',
+      size_bytes: PART_SIZE + 1,
+      created_at: new Date(),
+      ...overrides,
+    };
+  }
+
+  const closedUploads: [string, Partial<Video>][] = [
+    [
+      'the video is already uploaded',
+      { processing_status: VideoProcessingStatus.UPLOADED, upload_id: null },
+    ],
+    [
+      'the video failed',
+      { processing_status: VideoProcessingStatus.FAILED, upload_id: null },
+    ],
+    [
+      'the 24h window has elapsed',
+      { created_at: new Date(Date.now() - 24 * HOUR_MS) },
+    ],
+  ];
+
+  describe('getPartUrls', () => {
+    beforeEach(() => {
+      videosService.findOwned.mockResolvedValue(makeOpenUpload());
+      storageService.presignUploadPart.mockImplementation(
+        (_key: string, _uploadId: string, partNumber: number) =>
+          Promise.resolve(`http://storage/${partNumber}`),
+      );
+    });
+
+    it('should sign up to the last part, in the order requested', async () => {
+      const result = await service.getPartUrls('public-id', USER_ID, {
+        part_numbers: [2, 1],
+      });
+
+      expect(result.urls).toEqual([
+        { part_number: 2, url: 'http://storage/2' },
+        { part_number: 1, url: 'http://storage/1' },
+      ]);
+    });
+
+    it('should reject a part number above the part count', async () => {
+      await expect(
+        service.getPartUrls('public-id', USER_ID, { part_numbers: [1, 3] }),
+      ).rejects.toThrow(InvalidUploadPartsException);
+
+      expect(storageService.presignUploadPart).not.toHaveBeenCalled();
+    });
+
+    it('should still accept an upload just before 24h', async () => {
+      videosService.findOwned.mockResolvedValue(
+        makeOpenUpload({
+          created_at: new Date(Date.now() - 24 * HOUR_MS + 60_000),
+        }),
+      );
+
+      await expect(
+        service.getPartUrls('public-id', USER_ID, { part_numbers: [1] }),
+      ).resolves.toBeDefined();
+    });
+
+    it.each(closedUploads)('should refuse when %s', async (_, overrides) => {
+      videosService.findOwned.mockResolvedValue(makeOpenUpload(overrides));
+
+      await expect(
+        service.getPartUrls('public-id', USER_ID, { part_numbers: [1] }),
+      ).rejects.toThrow(UploadNotInProgressException);
+    });
+  });
+
+  describe('listParts', () => {
+    it.each(closedUploads)('should refuse when %s', async (_, overrides) => {
+      videosService.findOwned.mockResolvedValue(makeOpenUpload(overrides));
+
+      await expect(service.listParts('public-id', USER_ID)).rejects.toThrow(
+        UploadNotInProgressException,
+      );
+      expect(storageService.listParts).not.toHaveBeenCalled();
+    });
+
+    it('should refuse when storage no longer has the upload', async () => {
+      videosService.findOwned.mockResolvedValue(makeOpenUpload());
+      storageService.listParts.mockRejectedValue(
+        new MultipartUploadNotFoundError('key'),
+      );
+
+      await expect(service.listParts('public-id', USER_ID)).rejects.toThrow(
+        UploadNotInProgressException,
+      );
     });
   });
 });

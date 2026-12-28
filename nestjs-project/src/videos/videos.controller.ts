@@ -1,4 +1,12 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -10,7 +18,10 @@ import { Throttle } from '@nestjs/throttler';
 import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
+import { CreatePartUrlsDto } from './dto/create-part-urls.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
+import { PartUrlsResponseDto } from './dto/part-urls-response.dto';
+import { UploadPartsResponseDto } from './dto/upload-parts-response.dto';
 import { VideoUploadResponseDto } from './dto/video-upload-response.dto';
 import { VideoUploadsService } from './video-uploads.service';
 import { VIDEOS_THROTTLE } from './videos.constants';
@@ -57,5 +68,73 @@ export class VideosController {
     @Body() dto: CreateVideoDto,
   ): Promise<VideoUploadResponseDto> {
     return this.videoUploadsService.start(user.sub, dto);
+  }
+
+  @Post(':publicId/upload/part-urls')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Issue URLs to send upload parts',
+    description:
+      'Returns one presigned URL per part, valid for 1 hour. Can be called again for expired URLs or to resume an upload.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'URLs issued',
+    type: PartUrlsResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation failed',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The video has no upload in progress',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 422,
+    description: "A part number is above the video's part count",
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async createPartUrls(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+    @Body() dto: CreatePartUrlsDto,
+  ): Promise<PartUrlsResponseDto> {
+    return this.videoUploadsService.getPartUrls(publicId, user.sub, dto);
+  }
+
+  @Get(':publicId/upload/parts')
+  @ApiOperation({
+    summary: 'List the stored upload parts',
+    description:
+      'Returns the parts already in storage, so an interrupted upload sends only the missing ones.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Stored parts',
+    type: UploadPartsResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The video has no upload in progress',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async listUploadParts(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<UploadPartsResponseDto> {
+    return this.videoUploadsService.listParts(publicId, user.sub);
   }
 }

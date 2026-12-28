@@ -115,4 +115,31 @@ describe('VideoUploadsService (integration)', () => {
       ).resolves.toEqual([]);
     });
   });
+
+  async function sendPart(
+    publicId: string,
+    partNumber: number,
+    body: Uint8Array<ArrayBuffer>,
+  ): Promise<string> {
+    const { urls } = await service.getPartUrls(publicId, channel.user_id, {
+      part_numbers: [partNumber],
+    });
+    const response = await fetch(urls[0].url, { method: 'PUT', body });
+    expect(response.status).toBe(200);
+    return response.headers.get('etag')!;
+  }
+
+  describe('getPartUrls and listParts', () => {
+    it('should list a part sent through an issued URL', async () => {
+      const { public_id } = await service.start(channel.user_id, dto);
+      const etag = await sendPart(public_id, 1, new Uint8Array(1024));
+
+      const result = await service.listParts(public_id, channel.user_id);
+
+      expect(result.parts).toEqual([
+        { part_number: 1, etag, size_bytes: 1024 },
+      ]);
+      expect(result.part_count).toBe(1);
+    });
+  });
 });

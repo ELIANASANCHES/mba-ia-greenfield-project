@@ -9,6 +9,8 @@ export const MAX_UPLOAD_PARTS = Math.ceil(
   MAX_VIDEO_SIZE_BYTES / UPLOAD_PART_SIZE_BYTES,
 );
 
+export const MAX_PART_URLS_PER_REQUEST = 100;
+
 export const UPLOAD_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export const VIDEO_EXTENSIONS = {

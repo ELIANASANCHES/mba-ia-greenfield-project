@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/12 completed
+**SIs:** 6/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -54,9 +54,12 @@
   - `videos.module.spec.ts` now loads the storage configuration, because `VideosModule` imports `StorageModule`.
 
 ### SI-03.6 — Endpoints for Sending and Resuming Parts
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 35 passing (videos.service.integration-spec.ts, video-uploads.service.spec.ts, video-uploads.service.integration-spec.ts, videos.module.spec.ts, videos-upload-parts.e2e-spec.ts)
+- **Observations:**
+  - When storage no longer has the multipart upload but the video is still `uploading` (assembled or aborted before the row was updated), listing parts returns `409 UPLOAD_NOT_IN_PROGRESS`. The plan does not name this case; without the mapping it would be a 500 error.
+  - Part numbers above `part_count` are refused before any URL is signed, so a request never gets partial results.
+  - URLs come back in the order requested.
 
 ### SI-03.7 — Endpoint POST /videos/{publicId}/upload/complete
 - **Status:** pending

@@ -94,4 +94,39 @@ export class VideosE2eContext {
       .expect(200);
     return (response.body as { access_token: string }).access_token;
   }
+
+  /** Starts an upload of the given size. Returns the public ID. */
+  async createVideo(token: string, sizeBytes: number): Promise<string> {
+    const response = await request(this.app.getHttpServer())
+      .post('/videos')
+      .auth(token, { type: 'bearer' })
+      .send({
+        filename: 'aula.mp4',
+        content_type: 'video/mp4',
+        size_bytes: sizeBytes,
+      })
+      .expect(201);
+    return (response.body as { public_id: string }).public_id;
+  }
+
+  /** Sends one part through a URL issued by the API. Returns its ETag. */
+  async sendPart(
+    token: string,
+    publicId: string,
+    partNumber: number,
+    sizeBytes: number,
+  ): Promise<string> {
+    const response = await request(this.app.getHttpServer())
+      .post(`/videos/${publicId}/upload/part-urls`)
+      .auth(token, { type: 'bearer' })
+      .send({ part_numbers: [partNumber] })
+      .expect(200);
+    const { urls } = response.body as { urls: { url: string }[] };
+    const upload = await fetch(urls[0].url, {
+      method: 'PUT',
+      body: new Uint8Array(sizeBytes),
+    });
+    expect(upload.status).toBe(200);
+    return upload.headers.get('etag')!;
+  }
 }
