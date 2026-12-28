@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/12 completed
+**SIs:** 4/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -35,9 +35,13 @@
   - Added `video-jobs.types.ts`, which the plan does not name. The integration test uses its own Redis key prefix, so it never touches development jobs.
 
 ### SI-03.4 — Video Entity and Migration
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 11 passing (video.entity.integration-spec.ts, videos.module.spec.ts, migrations.integration-spec.ts); full suite: 185 unit/integration and 52 e2e passing
+- **Observations:**
+  - Checked by hand: `migration:run` creates every column, constraint and index in the Data Model, and `migration:revert` removes the table and both enums. The development database is left with the migration applied.
+  - The generated `down()` already dropped both enum types, so only formatting changed.
+  - `VideosModule` exports `TypeOrmModule`, following the existing modules; SI-03.10 depends on it.
+  - `failure_code` and `content_type` are plain strings limited by length, as in the Data Model. The database does not check their values.
 
 ### SI-03.5 — Endpoint POST /videos
 - **Status:** pending
