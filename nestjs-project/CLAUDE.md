@@ -13,8 +13,10 @@ docker compose ps   # all services must show status "running"
 Then verify each infrastructure service is actually ready to accept connections — not just running:
 
 - **PostgreSQL:** `docker compose exec db pg_isready -U streamtube` — expect `accepting connections`
+- **Redis:** `docker compose exec redis redis-cli ping` — expect `PONG`
+- **Object storage:** `docker compose exec storage curl -fsS -o /dev/null -w "%{http_code}" http://localhost:9000/minio/health/live` — expect `200`
 
-Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
+Only start the NestJS dev server (`npm run start:dev`) or the video worker (`npm run start:worker:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment". The worker is an application process, not infrastructure, even though it has its own container.
 
 ## Development Environment
 
@@ -29,11 +31,19 @@ docker compose exec nestjs-api npm install
 
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
+
+# Run the video worker (watch mode), in its own container
+docker compose exec video-worker npm run start:worker:dev
 ```
+
+The worker dev script does not use `nest start --watch`: the API's watcher shares the same `dist/` and deletes it on each build. It also skips type checking, which `npx tsc --noEmit` covers. To run the compiled worker, build first and use `npm run start:worker:prod`.
 
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `video-worker` — video worker, same code and image as `nestjs-api` (FFmpeg included), no published port. The container stays idle until the process is started
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `redis` — Redis 8, video queue (BullMQ), reachable only inside the Compose network at `redis:6379`
+- `storage` — S3-compatible object storage (`pgsty/silo`), port `9000`, credentials from `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` in `.env`. Containers use `STORAGE_ENDPOINT` (`http://storage:9000`); URLs handed to clients use `STORAGE_PUBLIC_ENDPOINT` (`http://localhost:9000`)
 
 All verification and teardown commands run on the **host machine**:
 
@@ -71,7 +81,12 @@ npm run test:e2e                         # End-to-end tests (always with --runIn
 npx tsc --noEmit                         # Type-check (required before declaring a task done)
 npm run lint                             # ESLint with auto-fix
 npm run format                           # Prettier formatting
+
+npm run migration:run                    # Apply pending migrations
+npm run build && node dist/openapi-export.js   # Update openapi.json
 ```
+
+Export `openapi.json` from the compiled build after changing an endpoint or DTO. `npm run openapi:export` runs without the Swagger plugin and writes request DTOs with no fields.
 
 ### Host-only commands (Docker / connectivity probes)
 
@@ -83,6 +98,8 @@ curl http://localhost:3000
 ```
 
 ### Test execution
+
+**Stop the video worker process before running tests.** It would consume the jobs that the tests queue. The `video-worker` container itself can stay up; tests run in `nestjs-api`.
 
 Integration and e2e suites share a single test database. They **must** be run with `--runInBand`:
 
@@ -99,7 +116,7 @@ During active development, run only the tests related to the file being changed 
 
 Commands that never exit (dev server, watch modes) must be run in background in the Bash tool — otherwise the agent blocks indefinitely waiting for the process to return.
 
-This applies to: `start:dev`, `start:prod`, `test:watch`, and any other persistent process.
+This applies to: `start:dev`, `start:prod`, `start:worker:dev`, `start:worker:prod`, `test:watch`, and any other persistent process.
 
 ## Test Type Selection
 
@@ -146,8 +163,59 @@ Whenever possible, prefer storing only the bare address in `.env` and composing 
 
 NestJS with standard module structure. Source lives in `src/`, compiled output in `dist/`.
 
-- Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`) registered in `AppModule`
+- Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`)
 - Controllers handle HTTP routing; Services hold business logic; both are scoped to their module
+- The same code runs as two processes. `CoreModule` (configuration, database and Redis connections) is shared by both:
+  - **API** — `src/main.ts` → `AppModule`, which imports `CoreModule`, `AuthModule` and `VideosModule`
+  - **Video worker** — `src/worker.ts` → `WorkerModule`, which imports `CoreModule`, `VideoProcessingModule` and `VideoMaintenanceModule`. It serves no HTTP. Import these two feature modules only here: they start queue consumers, and the API must never run FFmpeg
+
+## Videos
+
+| Module | Folder | Responsibility |
+|---|---|---|
+| `VideosModule` | `src/videos/` | `Video` entity, `VideosController`, `VideosService` (ownership, details, playback and download URLs), `VideoUploadsService` (multipart upload) |
+| `StorageModule` | `src/storage/` | `StorageService`: multipart operations, presigned URLs, object read/write/delete. Creates the bucket on startup, so the API and the worker do not start while storage is unreachable |
+| `VideoJobsModule` | `src/video-jobs/` | Queue names and `VideoJobsService`, which publishes `process-video` jobs and reads their state |
+| `VideoProcessingModule` | `src/video-processing/` | Worker only: queue consumer, `VideoProcessingService`, `FfmpegService` |
+| `VideoMaintenanceModule` | `src/video-maintenance/` | Worker only: scheduled reconciliation and upload cleanup |
+
+### Endpoints
+
+All require an access token and work only for the owner of the video. A video of another user answers `404 VIDEO_NOT_FOUND`, never 403. The controller raises the throttler limit to 100 requests per minute per IP, counted per endpoint.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /videos` | Pre-registers the video as a draft and opens a multipart upload |
+| `POST /videos/{publicId}/upload/part-urls` | Issues presigned URLs to send parts |
+| `GET /videos/{publicId}/upload/parts` | Lists the stored parts, to resume an upload |
+| `POST /videos/{publicId}/upload/complete` | Assembles the file and queues the processing (202) |
+| `GET /videos/{publicId}` | Status, metadata and thumbnail URL |
+| `GET /videos/{publicId}/playback-url` | Presigned URL that answers Range requests |
+| `GET /videos/{publicId}/download-url` | Presigned URL that downloads under the original filename |
+
+- `{publicId}` is the video's `public_id` (11 URL-safe characters). Never expose the internal `id`, `upload_id` or storage keys
+- `processing_status`: `uploading` → `uploaded` → `processing` → `ready` or `failed`, with the reason in `failure_code`. Change it with an `UPDATE` conditioned on the current status, because the API and the worker can write at the same time
+- `publication_status` is `draft` or `published`; no endpoint publishes a video yet
+
+### Storage
+
+- File bytes never pass through the API. Clients send and read them through presigned URLs: 1h for upload parts, 6h for playback, download and thumbnail
+- Two S3 clients: the internal one (`STORAGE_ENDPOINT`) for operations and for the URLs that the worker reads, the public one (`STORAGE_PUBLIC_ENDPOINT`) for URLs handed to clients. The host is part of the signature, so never rewrite it in a signed URL
+- Keys: `videos/{id}/original.{mp4|webm}` and `videos/{id}/thumbnail.jpg`
+- Limits: 10 GiB per file, 64 MiB per part, 24h to complete an upload (`src/videos/videos.constants.ts`)
+
+### Queues and worker
+
+| Queue | Job | Behavior |
+|---|---|---|
+| `video-processing` | `process-video` | Published when an upload completes. One at a time per worker, 3 attempts with exponential backoff from 30s. The job ID is the video ID, which prevents duplicates |
+| `video-maintenance` | `reconcile-video-jobs` | Every 5 minutes: handles videos stuck in `uploaded` or `processing` for over 10 minutes, by publishing a lost job again or marking the video `failed` when its job died |
+| `video-maintenance` | `cleanup-abandoned-uploads` | Every hour: closes uploads not completed within 24h |
+
+- Accepted formats: MP4 with H.264 and AAC, WebM with VP8/VP9 and Vorbis/Opus; audio is optional
+- An invalid or unsupported file fails at once and its original is deleted. Any other error is retried and the original is kept
+- `POST .../upload/complete` still succeeds when Redis does not answer within 2s; reconciliation publishes the job later
+- Known limitations are listed in `docs/phases/phase-03-videos/progress.md` (repository root)
 
 ## Code Conventions
 
