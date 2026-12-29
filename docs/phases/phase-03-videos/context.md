@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-27T11:50:39-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T22:10:50-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-28T22:37:15-03:00"
   docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-27T11:50:39-03:00"
@@ -69,6 +69,7 @@ sources_mtime:
 | phase-03-videos/TD-12 | phase | Backend | File Storage Service | decided | A (`pgsty/silo` image with a pinned version) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
 | phase-03-videos/TD-13 | phase | Cross-layer | Storage Endpoints for Presigned URLs | decided | A (Separate internal and public endpoints, with CORS configured) | — |
 | phase-03-videos/TD-14 | phase | Backend | FFmpeg Integration and Extraction Rules | decided | A (Binaries in the worker image, called through `child_process`) | — |
+|     └─ Last revision: 2026-12-28 — Se não houver quadro aos 10% da duração, a miniatura usa o… | | | | | | |
 | phase-03-videos/TD-15 | phase | Backend | Scheduler for Reconciliation and Cleanup | decided | A (BullMQ repeatable jobs, executed by the worker) | — |
 
 _Source files:_
@@ -185,6 +186,10 @@ _Source files:_
 
 **Recommendation:** Decided directly by the user, without a comparative recommendation. Install FFmpeg/ffprobe in the worker image and call them through Node's `child_process`. Store duration, width, height, codecs, size and bitrate. Take the thumbnail at 10% of the duration and save it as JPEG, 1280 px wide, keeping the aspect ratio and never upscaling.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-28 — Se não houver quadro aos 10% da duração, a miniatura usa o primeiro quadro do vídeo. Rationale: em arquivos cuja imagem termina antes desse ponto, como uma imagem única com áudio longo, um vídeo válido terminava como `PROCESSING_FAILED`.
 
 ### phase-03-videos/TD-15
 

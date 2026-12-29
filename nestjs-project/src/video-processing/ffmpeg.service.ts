@@ -118,25 +118,44 @@ export class FfmpegService {
     };
   }
 
-  /** Returns a JPEG. */
+  /**
+   * Returns a JPEG. Uses the first frame when the video track ends before the
+   * thumbnail position, as in one image with a long audio track.
+   */
   async extractThumbnail(
     url: string,
     durationSeconds: number,
   ): Promise<Buffer> {
     const position = (durationSeconds * THUMBNAIL_POSITION).toFixed(3);
-    const args = [
-      ...['-v', 'error', '-nostdin', ...INPUT_RESTRICTIONS],
-      // Before -i, so FFmpeg seeks instead of reading everything up to there
-      ...['-ss', position, '-i', url],
-      ...['-map', '0:V:0', '-frames:v', '1', '-vf', THUMBNAIL_FILTER],
-      ...['-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', 'pipe:1'],
-    ];
-    const result = await this.run('ffmpeg', args, FFMPEG_TIMEOUT_MS.THUMBNAIL);
+    // Before -i, so FFmpeg seeks instead of reading everything up to there
+    let result = await this.extractFrame(url, ['-ss', position]);
+    if (this.hasNoFrame(result)) {
+      result = await this.extractFrame(url);
+    }
+
     // FFmpeg can succeed without having decoded any frame
     if (result.failure || result.stdout.length === 0) {
       throw this.classifyFailure('ffmpeg', result);
     }
     return result.stdout;
+  }
+
+  private async extractFrame(
+    url: string,
+    seekArgs: string[] = [],
+  ): Promise<CommandResult> {
+    const args = [
+      ...['-v', 'error', '-nostdin', ...INPUT_RESTRICTIONS],
+      ...[...seekArgs, '-i', url],
+      ...['-map', '0:V:0', '-frames:v', '1', '-vf', THUMBNAIL_FILTER],
+      ...['-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', 'pipe:1'],
+    ];
+    return this.run('ffmpeg', args, FFMPEG_TIMEOUT_MS.THUMBNAIL);
+  }
+
+  /** A dropped connection can look the same, but it must be retried instead. */
+  private hasNoFrame({ failure, stdout, stderr }: CommandResult): boolean {
+    return !failure && stdout.length === 0 && !NETWORK_FAILURE.test(stderr);
   }
 
   private async run(

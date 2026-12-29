@@ -504,6 +504,10 @@ _Informative constraint for any option:_ `fluent-ffmpeg` is archived and its REA
 
 **Justificativa:** São poucos comandos, e ler diretamente a saída e o código de erro facilita separar falhas passageiras de definitivas (TD-10). A biblioteca `fluent-ffmpeg` está arquivada. A miniatura a 10% da duração evita telas pretas do início e funciona com vídeos curtos ou longos. O custo é montar os argumentos e interpretar a saída no próprio código.
 
+**Revisions:**
+
+- 2026-12-28 — Se não houver quadro aos 10% da duração, a miniatura usa o primeiro quadro do vídeo. Rationale: em arquivos cuja imagem termina antes desse ponto, como uma imagem única com áudio longo, um vídeo válido terminava como `PROCESSING_FAILED`.
+
 ---
 
 ## TD-15: Scheduler for Reconciliation and Cleanup

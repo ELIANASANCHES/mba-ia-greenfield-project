@@ -3,9 +3,9 @@ kind: phase
 name: phase-03-videos
 test_specs_aware: true
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-27T22:10:50-03:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-28T22:37:15-03:00"
   docs/phases/phase-03-videos/library-refs.md: "2026-12-27T21:38:34-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-27T22:10:50-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-28T22:37:15-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-27T11:50:39-03:00"
 ---
 
@@ -293,7 +293,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 **Technical actions:**
 
 1. Create `src/video-processing/ffmpeg.service.ts` with `probe(url)` — run `ffprobe` with JSON output through `child_process` with an argument array, never a shell, and a timeout; return container, duration, displayed width and height (considering rotation), codecs and bitrate (per `phase-03-videos/TD-14`, `phase-03-videos/TD-04`)
-2. Add `extractThumbnail(url, durationSeconds)` — seek to 10% of the duration before opening the input, so only part of the file is read; return one JPEG at most 1280 px wide, keeping the aspect ratio and never upscaling (per `phase-03-videos/TD-14`)
+2. Add `extractThumbnail(url, durationSeconds)` — seek to 10% of the duration before opening the input, so only part of the file is read. If there is no frame at that point, use the first frame. Return one JPEG at most 1280 px wide, keeping the aspect ratio and never upscaling (per `phase-03-videos/TD-14`)
 3. Create `src/video-processing/media-format.util.ts` — accept only the containers and codecs in Validation Rules — Upload, and require the container to match `content_type` (per `phase-03-videos/TD-05`). `ffprobe` reports MOV like MP4 and MKV like WebM: reject MOV by its major brand, and MKV by its DocType. For the DocType, `probe` reads the start of the file with a Range request and a parser in this util extracts the value from the EBML header; only `webm` is accepted, so `matroska` is `UNSUPPORTED_FORMAT` even with WebM codecs
 4. Create `src/video-processing/video-processing.errors.ts` — permanent errors carrying `INVALID_MEDIA` or `UNSUPPORTED_FORMAT`, and a transient error (per `phase-03-videos/TD-10`). Unreadable data, no video stream or no duration is permanent; timeouts, network failures and unrecognized failures are transient. Remove presigned URLs from messages and logs
 5. Create `src/video-processing/video-processing.module.ts` and import it only in `WorkerModule` (per `phase-03-videos/TD-03`)
@@ -303,7 +303,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
 | `media-format.util` | Unit: every accepted combination, video without audio, rejected containers and codecs, mismatch with `content_type`, DocType `webm` accepted and `matroska` rejected with the same codecs | `src/video-processing/media-format.util.spec.ts` |
-| `FfmpegService` | Integration (real FFmpeg and storage; short samples generated with FFmpeg): MP4 and WebM metadata, MKV with VP9 and Opus rejected, rotated video, thumbnail size, corrupt file, unreachable URL | `src/video-processing/ffmpeg.service.integration-spec.ts` |
+| `FfmpegService` | Integration (real FFmpeg and storage; short samples generated with FFmpeg): MP4 and WebM metadata, MKV with VP9 and Opus rejected, rotated video, thumbnail size, no frame at 10% of the duration, corrupt file, unreachable URL | `src/video-processing/ffmpeg.service.integration-spec.ts` |
 | `VideoProcessingModule` | Unit: compilation | `src/video-processing/video-processing.module.spec.ts` |
 
 **Dependencies:** SI-03.8 — FFmpeg in the image and `WorkerModule`; SI-03.2 — presigned URLs for the worker
@@ -312,6 +312,7 @@ The rate limit needs an E2E scenario: 100 requests accepted, the 101st refused. 
 
 - A 1920x1080 H.264/AAC MP4 yields its real duration, width, height, codecs and bitrate, and a 1280x720 JPEG
 - A 640x360 video yields a 640x360 thumbnail
+- A video whose image track ends before 10% of the duration yields a thumbnail of its first frame
 - A video without audio is accepted and has no audio codec
 - An MP4 with HEVC video is classified as `UNSUPPORTED_FORMAT`; a text file renamed to `.mp4` as `INVALID_MEDIA`
 - An MKV with VP9 video and Opus audio, sent as `video/webm`, is classified as `UNSUPPORTED_FORMAT`

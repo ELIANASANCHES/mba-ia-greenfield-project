@@ -178,6 +178,25 @@ describe('FfmpegService (integration)', () => {
       expect({ width, height }).toEqual({ width: 768, height: 576 });
       expect(await imageInfo(thumbnail)).toBe('mjpeg,768,576');
     });
+
+    it.each([
+      ['MP4', 'one-frame.mp4', [...H264, ...AAC]],
+      ['WebM', 'one-frame.webm', [...VP9, ...OPUS]],
+    ])(
+      'should use the first frame when the %s has none at 10%% of the duration',
+      async (_name, file, codecs) => {
+        const url = await storeSample(file, [
+          ...['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=10:duration=0.1'],
+          ...[...['-f', 'lavfi', '-i', 'sine=duration=5'], ...codecs],
+        ]);
+
+        const { durationSeconds } = await service.probe(url);
+        const thumbnail = await service.extractThumbnail(url, durationSeconds);
+
+        expect(durationSeconds).toBeCloseTo(5, 0);
+        expect(await imageInfo(thumbnail)).toBe('mjpeg,640,360');
+      },
+    );
   });
 
   describe('permanent errors', () => {

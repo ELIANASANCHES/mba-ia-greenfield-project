@@ -83,7 +83,7 @@
 
 ### SI-03.9 — FFmpeg Service: Metadata, Format Check and Thumbnail
 - **Status:** completed
-- **Tests:** 45 passing (media-format.util.spec.ts, ffmpeg.service.integration-spec.ts, video-processing.module.spec.ts); full suite: 282 unit/integration and 73 e2e passing
+- **Tests:** 47 passing (media-format.util.spec.ts, ffmpeg.service.integration-spec.ts, video-processing.module.spec.ts); before the adjustment of 2026-12-28, full suite: 282 unit/integration and 73 e2e passing
 - **Observations:**
   - **Beyond the plan:** FFmpeg may only open MP4/MOV and Matroska/WebM files, and only over HTTP. An uploaded playlist could otherwise make the worker request other addresses. A file in any other container is therefore refused by `probe` itself, with `UNSUPPORTED_FORMAT`.
   - **Beyond the plan:** the displayed size also considers non-square pixels, in the metadata and in the thumbnail.
@@ -91,7 +91,7 @@
   - **Chosen values:** time limit of 60s for `probe` and 120s for the thumbnail; JPEG quality `-q:v 3`; 4096 bytes read for the DocType; 32 MiB of FFmpeg output at most.
   - An MP4/MOV file without a major brand counts as MOV, and a Matroska file without a DocType counts as MKV. Brands other than QuickTime, such as 3GP, count as MP4; their codecs are still checked.
   - `probe` returns the container and codecs, but does not check them against `content_type`. SI-03.10 must call `assertAcceptedFormat` after it.
-  - If a video has no frame at or after 10% of the duration (for example, one frame with a long audio track), the thumbnail fails as transient and the video would end as `PROCESSING_FAILED`.
+  - **Adjusted on 2026-12-28 (revision of TD-14):** if a video has no frame at or after 10% of the duration (for example, one frame with a long audio track), the thumbnail uses the first frame. Before, the video would end as `PROCESSING_FAILED`. A dropped connection does not trigger this and is still retried.
   - Cover art is not treated as a video stream. Added `video-processing.constants.ts` and `video-processing.types.ts`, which the plan does not name, and both failure codes to `VIDEO_FAILURE_CODES`.
 
 ### SI-03.10 — Video Processing Job
