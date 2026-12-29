@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 10/12 completed
+**SIs:** 11/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -107,9 +107,16 @@
   - `ffmpeg.service.integration-spec.ts` no longer imports `VideoProcessingModule`, because the module now starts a queue consumer.
 
 ### SI-03.11 — Scheduled Reconciliation and Upload Cleanup
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 16 passing (video-reconciliation.service.integration-spec.ts, upload-cleanup.service.integration-spec.ts, video-maintenance.processor.spec.ts, video-maintenance.module.integration-spec.ts); full suite: 318 unit/integration and 73 e2e passing
+- **Observations:**
+  - Checked by hand with two compiled workers running at once: one schedule per task; a video left `uploaded` without a job for 11 minutes reached `ready`; an upload of 25h became `failed` with `UPLOAD_EXPIRED`, and one of 23h did not change. Both workers were still up after 58s. Redis itself was not stopped.
+  - **Chosen values:** the job name is also the schedule ID. Maintenance jobs have no retries, because the next run covers a failed one; completed ones are removed and failed ones are kept for 7 days, like the `process-video` jobs.
+  - BullMQ runs both tasks as soon as they are first scheduled, not only after the first interval.
+  - `upload_id` is cleared only after storage is clean. If storage fails at that point, the video stays `failed` and the cleanup does not try again: storage expires the parts after 48h, but an object already assembled would stay. In that case `upload_id` is still filled in, which identifies the video.
+  - Added `video-maintenance.scheduler.ts`, `video-maintenance.constants.ts` and `src/test/create-test-video.ts`, which the plan does not name.
+  - The full suite ran in groups, in parallel, each with its own temporary database. In the first run one test of `upload-cleanup.service.integration-spec.ts` failed, because the e2e group was using the same database by mistake and emptied its tables. With the databases separated, every affected group passed.
+  - Out of scope: the application reads the database name from `DB_NAME`, but `create-test-data-source.ts` reads `DB_DATABASE`. Both default to `streamtube`, so it only matters when another database is chosen.
 
 ### SI-03.12 — Endpoints for Status, Playback and Download
 - **Status:** pending
