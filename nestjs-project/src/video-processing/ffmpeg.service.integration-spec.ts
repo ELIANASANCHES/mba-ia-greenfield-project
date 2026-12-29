@@ -21,7 +21,6 @@ import {
   TransientProcessingError,
   UnsupportedFormatError,
 } from './video-processing.errors';
-import { VideoProcessingModule } from './video-processing.module';
 
 const run = promisify(execFile);
 
@@ -48,8 +47,8 @@ describe('FfmpegService (integration)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [storageConfig] }),
         StorageModule,
-        VideoProcessingModule,
       ],
+      providers: [FfmpegService],
     })
       .overrideProvider(storageConfig.KEY)
       .useValue({ ...storageConfig(), bucket })

@@ -13,3 +13,5 @@ export const THUMBNAIL_POSITION = 0.1;
 export const EBML_HEADER_READ_BYTES = 4096;
 
 export const MAX_FFMPEG_OUTPUT_BYTES = 32 * 1024 * 1024;
+
+export const THUMBNAIL_CONTENT_TYPE = 'image/jpeg';

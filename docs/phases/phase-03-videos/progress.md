@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 9/12 completed
+**SIs:** 10/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -95,9 +95,16 @@
   - Cover art is not treated as a video stream. Added `video-processing.constants.ts` and `video-processing.types.ts`, which the plan does not name, and both failure codes to `VIDEO_FAILURE_CODES`.
 
 ### SI-03.10 — Video Processing Job
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 18 passing (video-processing.service.spec.ts, video-processing.service.integration-spec.ts, video-processing.processor.integration-spec.ts); the other suites of `src/video-processing` and worker.module.spec.ts also pass
+- **Observations:**
+  - **Known limit of SI-03.8 closed:** the compiled worker stayed up for 96s, idle for most of it, until it was stopped. Before, it exited by itself after about 10s. It also stops within a few seconds of `SIGTERM` when idle.
+  - Checked by hand with the compiled API and worker: a 1920x1080 MP4 uploaded through the API reached `ready` with every metadata field and its thumbnail; a text file sent as MP4 became `failed` with `INVALID_MEDIA` after one attempt, with its file gone. The API kept answering in under 10ms.
+  - **Beyond the plan:** the original is deleted only by the run that marks the video as failed. If a stalled job runs twice, a late failure cannot delete the file of a video that is already `ready`.
+  - **Beyond the plan:** the processor logs every failed attempt, because BullMQ does not log them.
+  - A video that no longer exists, or is still `uploading`, is skipped like one that already ended.
+  - A worker stopped in the middle of a job closes the database while the job still runs, so that attempt can fail and be retried. Found by reading the shutdown order; not tested.
+  - `ffmpeg.service.integration-spec.ts` no longer imports `VideoProcessingModule`, because the module now starts a queue consumer.
 
 ### SI-03.11 — Scheduled Reconciliation and Upload Cleanup
 - **Status:** pending

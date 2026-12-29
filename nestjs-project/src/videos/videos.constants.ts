@@ -29,6 +29,7 @@ export const VIDEO_FAILURE_CODES = {
   VIDEO_TOO_LARGE: 'VIDEO_TOO_LARGE',
   INVALID_MEDIA: 'INVALID_MEDIA',
   UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
+  PROCESSING_FAILED: 'PROCESSING_FAILED',
 } as const;
 
 /** Replaces the global limit, which is meant for the auth endpoints. */
