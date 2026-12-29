@@ -127,3 +127,9 @@
   - Exporting `openapi.json` from the compiled build also filled in the request DTOs of the auth endpoints, which the committed file had with no fields.
   - The full suite ran in groups, each with its own temporary database. The first run was stopped because the machine ran low on memory; the groups that had not finished ran again from the start, two at a time.
   - Out of scope: `next-frontend/openapi.json` was not synchronized (`scripts/sync-openapi.sh`), and the root `README.md` and `docs/diagrams/software-arch.mermaid` still describe the worker, storage and queue as planned or undefined.
+
+## Known limitations
+
+- **Original file kept after a permanent failure:** when a file is rejected (`INVALID_MEDIA` or `UNSUPPORTED_FORMAT`), the video becomes `failed` before its original is deleted. If that deletion fails, the error is only logged and nothing tries again, so the file stays in storage.
+- **Assembled file kept after an expired upload:** the cleanup marks the video `failed` with `UPLOAD_EXPIRED` before touching storage. If storage fails at that point, later runs skip the video. Storage expires loose parts after 48h, but a file already assembled stays. `upload_id` is still filled in, which identifies the video.
+- **Not tested:** a real Redis outage during use (the tests simulate a queue that does not answer), and a worker stopped in the middle of processing a video.
