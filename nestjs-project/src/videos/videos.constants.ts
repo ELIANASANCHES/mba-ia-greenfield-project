@@ -27,6 +27,8 @@ export const VIDEO_CONTENT_TYPES = Object.keys(
 /** Values of `videos.failure_code`. */
 export const VIDEO_FAILURE_CODES = {
   VIDEO_TOO_LARGE: 'VIDEO_TOO_LARGE',
+  INVALID_MEDIA: 'INVALID_MEDIA',
+  UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
 } as const;
 
 /** Replaces the global limit, which is meant for the auth endpoints. */

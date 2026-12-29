@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 8/12 completed
+**SIs:** 9/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -82,9 +82,17 @@
   - `nestjs-api` was recreated to use the new image.
 
 ### SI-03.9 — FFmpeg Service: Metadata, Format Check and Thumbnail
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 45 passing (media-format.util.spec.ts, ffmpeg.service.integration-spec.ts, video-processing.module.spec.ts); full suite: 282 unit/integration and 73 e2e passing
+- **Observations:**
+  - **Beyond the plan:** FFmpeg may only open MP4/MOV and Matroska/WebM files, and only over HTTP. An uploaded playlist could otherwise make the worker request other addresses. A file in any other container is therefore refused by `probe` itself, with `UNSUPPORTED_FORMAT`.
+  - **Beyond the plan:** the displayed size also considers non-square pixels, in the metadata and in the thumbnail.
+  - A connection dropped during a read also makes FFmpeg report invalid data. Any network message in its output makes the error transient, so a storage failure never deletes a valid original.
+  - **Chosen values:** time limit of 60s for `probe` and 120s for the thumbnail; JPEG quality `-q:v 3`; 4096 bytes read for the DocType; 32 MiB of FFmpeg output at most.
+  - An MP4/MOV file without a major brand counts as MOV, and a Matroska file without a DocType counts as MKV. Brands other than QuickTime, such as 3GP, count as MP4; their codecs are still checked.
+  - `probe` returns the container and codecs, but does not check them against `content_type`. SI-03.10 must call `assertAcceptedFormat` after it.
+  - If a video has no frame at or after 10% of the duration (for example, one frame with a long audio track), the thumbnail fails as transient and the video would end as `PROCESSING_FAILED`.
+  - Cover art is not treated as a video stream. Added `video-processing.constants.ts` and `video-processing.types.ts`, which the plan does not name, and both failure codes to `VIDEO_FAILURE_CODES`.
 
 ### SI-03.10 — Video Processing Job
 - **Status:** pending
