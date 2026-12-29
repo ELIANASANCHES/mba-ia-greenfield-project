@@ -81,7 +81,12 @@ npm run test:e2e                         # End-to-end tests (always with --runIn
 npx tsc --noEmit                         # Type-check (required before declaring a task done)
 npm run lint                             # ESLint with auto-fix
 npm run format                           # Prettier formatting
+
+npm run migration:run                    # Apply pending migrations
+npm run build && node dist/openapi-export.js   # Update openapi.json
 ```
+
+Export `openapi.json` from the compiled build after changing an endpoint or DTO. `npm run openapi:export` runs without the Swagger plugin and writes request DTOs with no fields.
 
 ### Host-only commands (Docker / connectivity probes)
 
@@ -158,8 +163,59 @@ Whenever possible, prefer storing only the bare address in `.env` and composing 
 
 NestJS with standard module structure. Source lives in `src/`, compiled output in `dist/`.
 
-- Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`) registered in `AppModule`
+- Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`)
 - Controllers handle HTTP routing; Services hold business logic; both are scoped to their module
+- The same code runs as two processes. `CoreModule` (configuration, database and Redis connections) is shared by both:
+  - **API** — `src/main.ts` → `AppModule`, which imports `CoreModule`, `AuthModule` and `VideosModule`
+  - **Video worker** — `src/worker.ts` → `WorkerModule`, which imports `CoreModule`, `VideoProcessingModule` and `VideoMaintenanceModule`. It serves no HTTP. Import these two feature modules only here: they start queue consumers, and the API must never run FFmpeg
+
+## Videos
+
+| Module | Folder | Responsibility |
+|---|---|---|
+| `VideosModule` | `src/videos/` | `Video` entity, `VideosController`, `VideosService` (ownership, details, playback and download URLs), `VideoUploadsService` (multipart upload) |
+| `StorageModule` | `src/storage/` | `StorageService`: multipart operations, presigned URLs, object read/write/delete. Creates the bucket on startup, so the API and the worker do not start while storage is unreachable |
+| `VideoJobsModule` | `src/video-jobs/` | Queue names and `VideoJobsService`, which publishes `process-video` jobs and reads their state |
+| `VideoProcessingModule` | `src/video-processing/` | Worker only: queue consumer, `VideoProcessingService`, `FfmpegService` |
+| `VideoMaintenanceModule` | `src/video-maintenance/` | Worker only: scheduled reconciliation and upload cleanup |
+
+### Endpoints
+
+All require an access token and work only for the owner of the video. A video of another user answers `404 VIDEO_NOT_FOUND`, never 403. The controller raises the throttler limit to 100 requests per minute per IP, counted per endpoint.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /videos` | Pre-registers the video as a draft and opens a multipart upload |
+| `POST /videos/{publicId}/upload/part-urls` | Issues presigned URLs to send parts |
+| `GET /videos/{publicId}/upload/parts` | Lists the stored parts, to resume an upload |
+| `POST /videos/{publicId}/upload/complete` | Assembles the file and queues the processing (202) |
+| `GET /videos/{publicId}` | Status, metadata and thumbnail URL |
+| `GET /videos/{publicId}/playback-url` | Presigned URL that answers Range requests |
+| `GET /videos/{publicId}/download-url` | Presigned URL that downloads under the original filename |
+
+- `{publicId}` is the video's `public_id` (11 URL-safe characters). Never expose the internal `id`, `upload_id` or storage keys
+- `processing_status`: `uploading` → `uploaded` → `processing` → `ready` or `failed`, with the reason in `failure_code`. Change it with an `UPDATE` conditioned on the current status, because the API and the worker can write at the same time
+- `publication_status` is `draft` or `published`; no endpoint publishes a video yet
+
+### Storage
+
+- File bytes never pass through the API. Clients send and read them through presigned URLs: 1h for upload parts, 6h for playback, download and thumbnail
+- Two S3 clients: the internal one (`STORAGE_ENDPOINT`) for operations and for the URLs that the worker reads, the public one (`STORAGE_PUBLIC_ENDPOINT`) for URLs handed to clients. The host is part of the signature, so never rewrite it in a signed URL
+- Keys: `videos/{id}/original.{mp4|webm}` and `videos/{id}/thumbnail.jpg`
+- Limits: 10 GiB per file, 64 MiB per part, 24h to complete an upload (`src/videos/videos.constants.ts`)
+
+### Queues and worker
+
+| Queue | Job | Behavior |
+|---|---|---|
+| `video-processing` | `process-video` | Published when an upload completes. One at a time per worker, 3 attempts with exponential backoff from 30s. The job ID is the video ID, which prevents duplicates |
+| `video-maintenance` | `reconcile-video-jobs` | Every 5 minutes: handles videos stuck in `uploaded` or `processing` for over 10 minutes, by publishing a lost job again or marking the video `failed` when its job died |
+| `video-maintenance` | `cleanup-abandoned-uploads` | Every hour: closes uploads not completed within 24h |
+
+- Accepted formats: MP4 with H.264 and AAC, WebM with VP8/VP9 and Vorbis/Opus; audio is optional
+- An invalid or unsupported file fails at once and its original is deleted. Any other error is retried and the original is kept
+- `POST .../upload/complete` still succeeds when Redis does not answer within 2s; reconciliation publishes the job later
+- Known limitations are listed in `docs/phases/phase-03-videos/progress.md` (repository root)
 
 ## Code Conventions
 
