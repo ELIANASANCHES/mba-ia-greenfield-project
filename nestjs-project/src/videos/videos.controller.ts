@@ -24,9 +24,12 @@ import { CreatePartUrlsDto } from './dto/create-part-urls.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { PartUrlsResponseDto } from './dto/part-urls-response.dto';
 import { UploadPartsResponseDto } from './dto/upload-parts-response.dto';
+import { VideoDetailsResponseDto } from './dto/video-details-response.dto';
 import { VideoUploadResponseDto } from './dto/video-upload-response.dto';
+import { VideoUrlResponseDto } from './dto/video-url-response.dto';
 import { VideoUploadsService } from './video-uploads.service';
 import { VIDEOS_THROTTLE } from './videos.constants';
+import { VideosService } from './videos.service';
 
 @ApiTags('videos')
 @ApiBearerAuth('access-token')
@@ -42,7 +45,10 @@ import { VIDEOS_THROTTLE } from './videos.constants';
 @Throttle(VIDEOS_THROTTLE)
 @Controller('videos')
 export class VideosController {
-  constructor(private readonly videoUploadsService: VideoUploadsService) {}
+  constructor(
+    private readonly videosService: VideosService,
+    private readonly videoUploadsService: VideoUploadsService,
+  ) {}
 
   @Post()
   @ApiOperation({
@@ -184,5 +190,84 @@ export class VideosController {
     @Body() dto: CompleteUploadDto,
   ): Promise<CompleteUploadResponseDto> {
     return this.videoUploadsService.complete(publicId, user.sub, dto);
+  }
+
+  @Get(':publicId')
+  @ApiOperation({
+    summary: 'Get the status and metadata of a video',
+    description:
+      'Can be polled to follow the processing. The metadata is null until the video is ready.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Video found',
+    type: VideoDetailsResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async getDetails(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<VideoDetailsResponseDto> {
+    return this.videosService.getDetails(publicId, user.sub);
+  }
+
+  @Get(':publicId/playback-url')
+  @ApiOperation({
+    summary: 'Issue a URL to play a video',
+    description:
+      'Returns a presigned URL of the original file, valid for 6 hours. It answers Range requests, so playback starts without a full download.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'URL issued',
+    type: VideoUrlResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The video is not ready',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async getPlaybackUrl(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<VideoUrlResponseDto> {
+    return this.videosService.getPlaybackUrl(publicId, user.sub);
+  }
+
+  @Get(':publicId/download-url')
+  @ApiOperation({
+    summary: 'Issue a URL to download a video',
+    description:
+      'Returns a presigned URL, valid for 6 hours, that downloads the original file under its original name.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'URL issued',
+    type: VideoUrlResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The video is not ready',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async getDownloadUrl(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<VideoUrlResponseDto> {
+    return this.videosService.getDownloadUrl(publicId, user.sub);
   }
 }

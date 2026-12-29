@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
-**Status:** in_progress
-**SIs:** 11/12 completed
+**Status:** completed
+**SIs:** 12/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -119,6 +119,11 @@
   - Out of scope: the application reads the database name from `DB_NAME`, but `create-test-data-source.ts` reads `DB_DATABASE`. Both default to `streamtube`, so it only matters when another database is chosen.
 
 ### SI-03.12 — Endpoints for Status, Playback and Download
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 36 passing (videos.service.spec.ts, videos.service.integration-spec.ts, videos-playback-download.e2e-spec.ts); full suite: 342 unit/integration and 81 e2e passing; `npx tsc --noEmit`, `npm run lint` (warnings only) and `npm run build` pass
+- **Observations:**
+  - The playback and download endpoints share one response DTO, because their contracts are the same.
+  - Nullable fields are always present in the response, but `openapi.json` marks them as not required, following the project rule for DTOs.
+  - Exporting `openapi.json` from the compiled build also filled in the request DTOs of the auth endpoints, which the committed file had with no fields.
+  - The full suite ran in groups, each with its own temporary database. The first run was stopped because the machine ran low on memory; the groups that had not finished ran again from the start, two at a time.
+  - Out of scope: `next-frontend/openapi.json` was not synchronized (`scripts/sync-openapi.sh`), and the root `README.md` and `docs/diagrams/software-arch.mermaid` still describe the worker, storage and queue as planned or undefined.
