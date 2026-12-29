@@ -6,6 +6,8 @@ const requiredEnv = {
   DB_NAME: 'db',
   JWT_SECRET: 'secret',
   JWT_REFRESH_SECRET: 'refresh-secret',
+  STORAGE_ACCESS_KEY: 'access-key',
+  STORAGE_SECRET_KEY: 'secret-key',
 };
 
 const validate = (env: Record<string, string>) =>
@@ -35,5 +37,39 @@ describe('envValidationSchema — SWAGGER_ENABLED', () => {
     const { value, error } = validate({});
     expect(error).toBeUndefined();
     expect(value.SWAGGER_ENABLED).toBe('false');
+  });
+});
+
+describe('envValidationSchema — Redis and storage', () => {
+  it.each(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'] as const)(
+    'should reject a missing %s and name it in the error',
+    (variable) => {
+      const env: Partial<typeof requiredEnv> = { ...requiredEnv };
+      delete env[variable];
+
+      const { error } = envValidationSchema.validate(env, {
+        allowUnknown: true,
+        abortEarly: false,
+      });
+
+      expect(error?.details.map((detail) => detail.path[0])).toEqual([
+        variable,
+      ]);
+      expect(error?.message).toContain(variable);
+    },
+  );
+
+  it('should apply defaults that use the Compose service names', () => {
+    const { value, error } = validate({});
+
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      REDIS_HOST: 'redis',
+      REDIS_PORT: 6379,
+      STORAGE_ENDPOINT: 'http://storage:9000',
+      STORAGE_PUBLIC_ENDPOINT: 'http://localhost:9000',
+      STORAGE_REGION: 'us-east-1',
+      STORAGE_BUCKET: 'streamtube',
+    });
   });
 });
