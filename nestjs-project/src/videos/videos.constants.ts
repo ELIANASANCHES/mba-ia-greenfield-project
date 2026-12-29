@@ -24,6 +24,11 @@ export const VIDEO_CONTENT_TYPES = Object.keys(
   VIDEO_EXTENSIONS,
 ) as VideoContentType[];
 
+/** Values of `videos.failure_code`. */
+export const VIDEO_FAILURE_CODES = {
+  VIDEO_TOO_LARGE: 'VIDEO_TOO_LARGE',
+} as const;
+
 /** Replaces the global limit, which is meant for the auth endpoints. */
 export const VIDEOS_THROTTLE = {
   default: { limit: 100, ttl: 60_000 },

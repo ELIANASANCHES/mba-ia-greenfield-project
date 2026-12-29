@@ -5,9 +5,6 @@ import { VideosE2eContext } from './videos-e2e.helper';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Same limit as the other suites; the default 5s is short for the app to start
-jest.setTimeout(30_000);
-
 describe('videos-create', () => {
   const validBody = {
     filename: 'aula.mp4',

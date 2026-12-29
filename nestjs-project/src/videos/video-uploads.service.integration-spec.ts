@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { S3Client } from '@aws-sdk/client-s3';
+import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { ConfigModule } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import type { Queue } from 'bullmq';
 import { DataSource, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { VerificationToken } from '../auth/entities/verification-token.entity';
 import { Channel } from '../channels/entities/channel.entity';
+import redisConfig from '../config/redis.config';
 import storageConfig from '../config/storage.config';
 import { S3_INTERNAL_CLIENT } from '../storage/storage.constants';
 import { StorageService } from '../storage/storage.service';
@@ -16,6 +19,7 @@ import {
 } from '../test/create-test-data-source';
 import { removeTestBucket } from '../test/storage-bucket';
 import { User } from '../users/entities/user.entity';
+import { VIDEO_QUEUES } from '../video-jobs/video-jobs.constants';
 import type { CreateVideoDto } from './dto/create-video.dto';
 import { Video } from './entities/video.entity';
 import { VideoUploadsService } from './video-uploads.service';
@@ -37,6 +41,7 @@ describe('VideoUploadsService (integration)', () => {
   let storageService: StorageService;
   let videoRepository: Repository<Video>;
   let dataSource: DataSource;
+  let queue: Queue;
   let channel: Channel;
 
   beforeAll(async () => {
@@ -45,6 +50,8 @@ describe('VideoUploadsService (integration)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [storageConfig] }),
         TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        // The prefix keeps test jobs apart from the development ones
+        BullModule.forRoot({ connection: redisConfig(), prefix: bucket }),
         VideosModule,
       ],
     })
@@ -57,11 +64,15 @@ describe('VideoUploadsService (integration)', () => {
     service = module.get(VideoUploadsService);
     storageService = module.get(StorageService, { strict: false });
     dataSource = module.get(DataSource);
+    queue = module.get<Queue>(getQueueToken(VIDEO_QUEUES.PROCESSING), {
+      strict: false,
+    });
     videoRepository = dataSource.getRepository(Video);
   });
 
   beforeEach(async () => {
     await cleanAllTables(dataSource);
+    await queue.obliterate({ force: true });
     const user = await dataSource
       .getRepository(User)
       .save({ email: 'owner@example.com', password: 'hashed' });
@@ -72,6 +83,7 @@ describe('VideoUploadsService (integration)', () => {
 
   afterAll(async () => {
     await cleanAllTables(dataSource);
+    await queue.obliterate({ force: true });
     await removeTestBucket(
       module.get<S3Client>(S3_INTERNAL_CLIENT, { strict: false }),
       bucket,
@@ -140,6 +152,68 @@ describe('VideoUploadsService (integration)', () => {
         { part_number: 1, etag, size_bytes: 1024 },
       ]);
       expect(result.part_count).toBe(1);
+    });
+  });
+
+  describe('complete', () => {
+    it('should assemble the object, update the row and queue the job', async () => {
+      const { public_id } = await service.start(channel.user_id, dto);
+      const etag = await sendPart(public_id, 1, new Uint8Array(500));
+
+      await service.complete(public_id, channel.user_id, {
+        parts: [{ part_number: 1, etag }],
+      });
+
+      const video = await findVideo(public_id);
+      expect(video).toMatchObject({
+        processing_status: 'uploaded',
+        size_bytes: 500,
+        upload_id: null,
+      });
+      await expect(
+        storageService.headObject(video.source_key),
+      ).resolves.toMatchObject({ size: 500, contentType: 'video/webm' });
+      const jobs = await queue.getJobs();
+      expect(jobs.map((job) => job.data as unknown)).toEqual([
+        { videoId: video.id },
+      ]);
+    });
+
+    it('should recover when the object was assembled but never saved', async () => {
+      const { public_id } = await service.start(channel.user_id, dto);
+      const etag = await sendPart(public_id, 1, new Uint8Array(500));
+      const video = await findVideo(public_id);
+      await storageService.completeMultipartUpload(
+        video.source_key,
+        video.upload_id!,
+        [{ partNumber: 1, etag }],
+      );
+
+      await expect(
+        service.complete(public_id, channel.user_id, {
+          parts: [{ part_number: 1, etag }],
+        }),
+      ).resolves.toMatchObject({ processing_status: 'uploaded' });
+    });
+
+    it('should accept only one of two concurrent completions', async () => {
+      const { public_id } = await service.start(channel.user_id, dto);
+      const etag = await sendPart(public_id, 1, new Uint8Array(500));
+      const body = { parts: [{ part_number: 1, etag }] };
+
+      const results = await Promise.allSettled([
+        service.complete(public_id, channel.user_id, body),
+        service.complete(public_id, channel.user_id, body),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      const video = await findVideo(public_id);
+      await expect(
+        storageService.headObject(video.source_key),
+      ).resolves.not.toBeNull();
     });
   });
 });

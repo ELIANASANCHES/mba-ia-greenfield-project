@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { S3Client } from '@aws-sdk/client-s3';
+import { getQueueToken } from '@nestjs/bullmq';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import type { Queue } from 'bullmq';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -14,6 +16,7 @@ import { MailService } from '../src/mail/mail.service';
 import { S3_INTERNAL_CLIENT } from '../src/storage/storage.constants';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { removeTestBucket } from '../src/test/storage-bucket';
+import { VIDEO_QUEUES } from '../src/video-jobs/video-jobs.constants';
 
 const PASSWORD = 'password123';
 
@@ -50,15 +53,23 @@ export class VideosE2eContext {
     return new VideosE2eContext(app, module.get(DataSource), bucket);
   }
 
+  get queue(): Queue {
+    return this.app.get<Queue>(getQueueToken(VIDEO_QUEUES.PROCESSING), {
+      strict: false,
+    });
+  }
+
   async reset(): Promise<void> {
     await cleanAllTables(this.dataSource);
     this.app
       .get<ThrottlerStorageService>(ThrottlerStorage, { strict: false })
       .storage.clear();
+    await this.queue.obliterate({ force: true });
   }
 
   async close(): Promise<void> {
     await cleanAllTables(this.dataSource);
+    await this.queue.obliterate({ force: true });
     await removeTestBucket(
       this.app.get<S3Client>(S3_INTERNAL_CLIENT, { strict: false }),
       this.bucket,

@@ -10,9 +10,18 @@ import {
   VideoTooLargeException,
 } from '../common/exceptions/domain.exception';
 import { PRESIGNED_URL_TTL } from '../storage/storage.constants';
-import { MultipartUploadNotFoundError } from '../storage/storage.errors';
+import {
+  InvalidPartListError,
+  MultipartUploadNotFoundError,
+} from '../storage/storage.errors';
 import { StorageService } from '../storage/storage.service';
 import type { StoredPart } from '../storage/storage.types';
+import { VideoJobsService } from '../video-jobs/video-jobs.service';
+import type { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
+import type {
+  CompletedPartDto,
+  CompleteUploadDto,
+} from './dto/complete-upload.dto';
 import type { CreatePartUrlsDto } from './dto/create-part-urls.dto';
 import type { CreateVideoDto } from './dto/create-video.dto';
 import type { PartUrlsResponseDto } from './dto/part-urls-response.dto';
@@ -29,6 +38,7 @@ import {
   UPLOAD_PART_SIZE_BYTES,
   UPLOAD_WINDOW_MS,
   VIDEO_EXTENSIONS,
+  VIDEO_FAILURE_CODES,
 } from './videos.constants';
 import { VideosService } from './videos.service';
 
@@ -48,6 +58,7 @@ export class VideoUploadsService {
     private readonly videosService: VideosService,
     private readonly channelsService: ChannelsService,
     private readonly storageService: StorageService,
+    private readonly videoJobsService: VideoJobsService,
   ) {}
 
   /** Opens the multipart upload and pre-registers the video as a draft. */
@@ -147,6 +158,112 @@ export class VideoUploadsService {
       part_count: this.getPartCount(video),
       upload_expires_at: this.getUploadExpiration(video),
     };
+  }
+
+  /** Assembles the file, checks its real size and queues the processing. */
+  async complete(
+    publicId: string,
+    userId: string,
+    dto: CompleteUploadDto,
+  ): Promise<CompleteUploadResponseDto> {
+    const video = await this.findOpenUpload(publicId, userId);
+    if (!this.hasEveryPart(dto.parts, this.getPartCount(video))) {
+      throw new InvalidUploadPartsException();
+    }
+
+    await this.assembleObject(video, dto.parts);
+    const object = await this.storageService.headObject(video.source_key);
+    if (!object) {
+      throw new UploadNotInProgressException();
+    }
+    if (object.size > MAX_VIDEO_SIZE_BYTES) {
+      await this.discardOversizedVideo(video);
+      throw new VideoTooLargeException();
+    }
+
+    await this.markAsUploaded(video, object.size);
+    await this.publishProcessing(video.id);
+    return {
+      public_id: video.public_id,
+      processing_status: VideoProcessingStatus.UPLOADED,
+    };
+  }
+
+  private hasEveryPart(parts: CompletedPartDto[], partCount: number): boolean {
+    const numbers = new Set(parts.map((part) => part.part_number));
+    return (
+      parts.length === partCount &&
+      numbers.size === partCount &&
+      parts.every((part) => part.part_number <= partCount)
+    );
+  }
+
+  private async assembleObject(
+    video: OpenUpload,
+    parts: CompletedPartDto[],
+  ): Promise<void> {
+    try {
+      await this.storageService.completeMultipartUpload(
+        video.source_key,
+        video.upload_id,
+        parts.map((part) => ({
+          partNumber: part.part_number,
+          etag: part.etag,
+        })),
+      );
+    } catch (error) {
+      if (error instanceof InvalidPartListError) {
+        throw new InvalidUploadPartsException();
+      }
+      // An earlier call may have assembled the object and failed before saving.
+      // The caller finds out by looking for the object.
+      if (!(error instanceof MultipartUploadNotFoundError)) {
+        throw error;
+      }
+    }
+  }
+
+  private async discardOversizedVideo(video: Video): Promise<void> {
+    await this.storageService.deleteObject(video.source_key);
+    await this.videoRepository.update(
+      { id: video.id, processing_status: VideoProcessingStatus.UPLOADING },
+      {
+        processing_status: VideoProcessingStatus.FAILED,
+        failure_code: VIDEO_FAILURE_CODES.VIDEO_TOO_LARGE,
+        upload_id: null,
+      },
+    );
+  }
+
+  /** Conditional update: only one of many concurrent writers can win. */
+  private async markAsUploaded(video: Video, size: number): Promise<void> {
+    const { affected } = await this.videoRepository.update(
+      { id: video.id, processing_status: VideoProcessingStatus.UPLOADING },
+      {
+        processing_status: VideoProcessingStatus.UPLOADED,
+        size_bytes: size,
+        upload_id: null,
+      },
+    );
+    if (affected) {
+      return;
+    }
+
+    const current = await this.videoRepository.findOneBy({ id: video.id });
+    if (current?.processing_status === VideoProcessingStatus.FAILED) {
+      // Cleanup closed the video first, so nothing else removes the object
+      await this.storageService.deleteObject(video.source_key);
+    }
+    throw new UploadNotInProgressException();
+  }
+
+  /** Never throws: reconciliation publishes the job again when it is missing. */
+  private async publishProcessing(videoId: string): Promise<void> {
+    try {
+      await this.videoJobsService.publishProcessVideo(videoId);
+    } catch (error) {
+      this.logger.error(`Could not queue video ${videoId}`, error);
+    }
   }
 
   private async findOpenUpload(

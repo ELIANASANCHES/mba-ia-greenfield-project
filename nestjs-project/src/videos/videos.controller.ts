@@ -18,6 +18,8 @@ import { Throttle } from '@nestjs/throttler';
 import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
+import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
+import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreatePartUrlsDto } from './dto/create-part-urls.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { PartUrlsResponseDto } from './dto/part-urls-response.dto';
@@ -136,5 +138,51 @@ export class VideosController {
     @Param('publicId') publicId: string,
   ): Promise<UploadPartsResponseDto> {
     return this.videoUploadsService.listParts(publicId, user.sub);
+  }
+
+  @Post(':publicId/upload/complete')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Complete a video upload',
+    description:
+      'Assembles the parts, checks the size of the stored file and queues the video for processing. Does not wait for the processing.',
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'Upload completed, processing queued',
+    type: CompleteUploadResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation failed',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Video not found, or it belongs to another user',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The video has no upload in progress',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 413,
+    description: 'The stored file exceeds the 10 GiB limit and was deleted',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'Parts are missing or were rejected by storage; the upload stays open',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async completeUpload(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+    @Body() dto: CompleteUploadDto,
+  ): Promise<CompleteUploadResponseDto> {
+    return this.videoUploadsService.complete(publicId, user.sub, dto);
   }
 }

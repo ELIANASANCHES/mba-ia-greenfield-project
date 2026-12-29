@@ -7,9 +7,6 @@ const TWO_PARTS = 67108865;
 const THREE_PARTS = 134217729;
 const UNKNOWN_ID = 'unknown_id_';
 
-// Same limit as the other suites; the default 5s is short for the app to start
-jest.setTimeout(30_000);
-
 describe('videos-upload-parts', () => {
   let context: VideosE2eContext;
   let token: string;

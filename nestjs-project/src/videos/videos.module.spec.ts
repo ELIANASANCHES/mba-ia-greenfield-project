@@ -1,3 +1,4 @@
+import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm';
@@ -7,6 +8,7 @@ import { Channel } from '../channels/entities/channel.entity';
 import storageConfig from '../config/storage.config';
 import { createTestDataSource } from '../test/create-test-data-source';
 import { User } from '../users/entities/user.entity';
+import { VIDEO_QUEUES } from '../video-jobs/video-jobs.constants';
 import { Video } from './entities/video.entity';
 import { VideosController } from './videos.controller';
 import { VideosModule } from './videos.module';
@@ -19,9 +21,14 @@ describe('VideosModule', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [storageConfig] }),
         TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        BullModule.forRoot({ connection: {} }),
         VideosModule,
       ],
-    }).compile();
+    })
+      // A real queue connects to Redis as soon as it is created
+      .overrideProvider(getQueueToken(VIDEO_QUEUES.PROCESSING))
+      .useValue({})
+      .compile();
 
     expect(module.get(getRepositoryToken(Video))).toBeDefined();
     expect(module.get(VideosController)).toBeInstanceOf(VideosController);

@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 6/12 completed
+**SIs:** 7/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -62,9 +62,14 @@
   - URLs come back in the order requested.
 
 ### SI-03.7 — Endpoint POST /videos/{publicId}/upload/complete
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 52 passing (video-uploads.service.spec.ts, video-uploads.service.integration-spec.ts, videos.module.spec.ts, videos-upload-complete.e2e-spec.ts); full suite: 236 unit/integration and 73 e2e passing
+- **Observations:**
+  - Checked by hand: with the queue client pointed at a port where no Redis listens, completing an upload returned 202 in about 2s and the video stayed `uploaded`. The `redis` container itself was not stopped.
+  - **Chosen values:** the e2e time limit of 30s moved from the video suites (SI-03.5) to `test/jest-e2e.json`. In one full run `swagger.e2e-spec.ts` exceeded the default 5s while the application started, and Jest never exited.
+  - When neither the multipart upload nor the object exists, completing returns `409 UPLOAD_NOT_IN_PROGRESS`. The plan does not name this case.
+  - `null` items in `parts` are refused with 400. Nested validation skips them by default, so they would have caused a 500 error. The e2e scenario for malformed lists covers it, beyond the spec.
+  - The e2e suites empty the development `video-processing` queue, as the spec asks; the integration test uses its own Redis key prefix.
 
 ### SI-03.8 — Infra: Video Worker Process and Container
 - **Status:** pending
