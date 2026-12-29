@@ -16,7 +16,7 @@ Then verify each infrastructure service is actually ready to accept connections 
 - **Redis:** `docker compose exec redis redis-cli ping` — expect `PONG`
 - **Object storage:** `docker compose exec storage curl -fsS -o /dev/null -w "%{http_code}" http://localhost:9000/minio/health/live` — expect `200`
 
-Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
+Only start the NestJS dev server (`npm run start:dev`) or the video worker (`npm run start:worker:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment". The worker is an application process, not infrastructure, even though it has its own container.
 
 ## Development Environment
 
@@ -31,10 +31,16 @@ docker compose exec nestjs-api npm install
 
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
+
+# Run the video worker (watch mode), in its own container
+docker compose exec video-worker npm run start:worker:dev
 ```
+
+The worker dev script does not use `nest start --watch`: the API's watcher shares the same `dist/` and deletes it on each build. It also skips type checking, which `npx tsc --noEmit` covers. To run the compiled worker, build first and use `npm run start:worker:prod`.
 
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `video-worker` — video worker, same code and image as `nestjs-api` (FFmpeg included), no published port. The container stays idle until the process is started
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
 - `redis` — Redis 8, video queue (BullMQ), reachable only inside the Compose network at `redis:6379`
 - `storage` — S3-compatible object storage (`pgsty/silo`), port `9000`, credentials from `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` in `.env`. Containers use `STORAGE_ENDPOINT` (`http://storage:9000`); URLs handed to clients use `STORAGE_PUBLIC_ENDPOINT` (`http://localhost:9000`)
@@ -88,6 +94,8 @@ curl http://localhost:3000
 
 ### Test execution
 
+**Stop the video worker process before running tests.** It would consume the jobs that the tests queue. The `video-worker` container itself can stay up; tests run in `nestjs-api`.
+
 Integration and e2e suites share a single test database. They **must** be run with `--runInBand`:
 
 ```bash
@@ -103,7 +111,7 @@ During active development, run only the tests related to the file being changed 
 
 Commands that never exit (dev server, watch modes) must be run in background in the Bash tool — otherwise the agent blocks indefinitely waiting for the process to return.
 
-This applies to: `start:dev`, `start:prod`, `test:watch`, and any other persistent process.
+This applies to: `start:dev`, `start:prod`, `start:worker:dev`, `start:worker:prod`, `test:watch`, and any other persistent process.
 
 ## Test Type Selection
 

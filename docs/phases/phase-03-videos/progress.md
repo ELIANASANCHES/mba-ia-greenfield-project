@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 7/12 completed
+**SIs:** 8/12 completed
 
 ### SI-03.1 — Infra: Dependencies, Configuration and Docker Services
 - **Status:** completed
@@ -72,9 +72,14 @@
   - The e2e suites empty the development `video-processing` queue, as the spec asks; the integration test uses its own Redis key prefix.
 
 ### SI-03.8 — Infra: Video Worker Process and Container
-- **Status:** pending
-- **Tests:** —
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 2 passing (worker.module.spec.ts, core.module.spec.ts)
+- **Observations:**
+  - **Known limit until SI-03.10:** the worker has no queue consumer yet, so nothing keeps the process alive once the idle database connections close. The compiled worker started, then exited by itself with code 0 about 10s later. With `start:worker:dev` the watcher keeps running and waits for file changes. No artificial keep-alive was added, because the consumer of SI-03.10 holds a Redis connection open; SI-03.10 must check that the process stays up.
+  - **Chosen values:** the dev script uses `ts-node/register/transpile-only`. With type checking the worker took 52s to start, against 31s without it, measured side by side; `npx tsc --noEmit` still covers types. FFmpeg is the Debian 12 package (5.1.9), with no pinned version.
+  - Checked by hand: `ffmpeg` and `ffprobe` run in `video-worker`, the worker opens no port, the build output starts, and the API kept answering 200 after a worker was stopped.
+  - Not confirmed: a file changed on the Windows host did not restart the dev worker in the one attempt made, which happened while it was starting. If it does not reload, restart the script.
+  - `nestjs-api` was recreated to use the new image.
 
 ### SI-03.9 — FFmpeg Service: Metadata, Format Check and Thumbnail
 - **Status:** pending
